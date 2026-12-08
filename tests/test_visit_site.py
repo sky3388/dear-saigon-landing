@@ -370,6 +370,67 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("permissions: write-all", workflow)
         self.assertIn("uses: actions/checkout@v7", workflow)
 
+    def test_menu_item_fields_are_allowlisted(self):
+        items = re.findall(r'\{[^{}]*\bcode:\s*"[^{}]*\}', DATA)
+        self.assertGreaterEqual(len(items), 40)
+        allowed = {"code", "name", "note", "tags", "photo"}
+        for blob in items:
+            keys = set(re.findall(r"(\w+)\s*:", blob))
+            self.assertTrue(keys <= allowed, keys)
+            self.assertIn("code", keys)
+            self.assertIn("name", keys)
+            self.assertIn("tags", keys)
+            for banned in (
+                "price:",
+                "href:",
+                "url:",
+                "src:",
+                "onclick:",
+                "html:",
+                "sku:",
+                "gtin:",
+                "offers:",
+                "__proto__:",
+                "constructor:",
+            ):
+                self.assertNotIn(banned, blob, banned)
+        categories = re.findall(
+            r'id:\s*"[^"]+",\s*label:\s*"[^"]+",\s*items:',
+            DATA,
+        )
+        self.assertGreaterEqual(len(categories), 8)
+
+    def test_runtime_js_does_not_read_query_strings(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        for blob in (MENU_JS, site_js, DATA):
+            for banned in (
+                "location.search",
+                "URLSearchParams",
+                "document.URL",
+                "window.name",
+                "document.referrer",
+                "decodeURIComponent",
+                "location.searchParams",
+            ):
+                self.assertNotIn(banned, blob, banned)
+        self.assertIn(
+            'var hash = (location.hash || "").replace("#", "");',
+            MENU_JS,
+        )
+
+    def test_runtime_js_does_not_create_script_nodes(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        for blob in (MENU_JS, site_js, DATA):
+            for banned in (
+                "createElement",
+                "insertAdjacentHTML",
+                "outerHTML",
+                "document.write",
+                "appendChild",
+                "insertBefore",
+            ):
+                self.assertNotIn(banned, blob, banned)
+
 
 if __name__ == "__main__":
     unittest.main()

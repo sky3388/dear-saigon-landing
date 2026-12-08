@@ -825,6 +825,157 @@ class SafeFoundationTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, blob, banned)
 
+    def test_workflows_never_use_pull_request_target(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        files = sorted(
+            list(workflow_dir.glob("*.yml")) + list(workflow_dir.glob("*.yaml"))
+        )
+        self.assertGreaterEqual(len(files), 2)
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("pull_request_target", text, path.name)
+            self.assertNotIn("permissions: write-all", text, path.name)
+
+    def test_ci_does_not_install_packages_or_third_party_actions(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        files = sorted(
+            list(workflow_dir.glob("*.yml")) + list(workflow_dir.glob("*.yaml"))
+        )
+        uses = []
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            uses.extend(re.findall(r"^\s+uses:\s*(\S+)", text, re.M))
+            lower = text.lower()
+            for banned in (
+                "npm ",
+                "npx ",
+                "yarn ",
+                "pnpm ",
+                "pip install",
+                "pip3 install",
+                "gem install",
+                "composer ",
+            ):
+                self.assertNotIn(banned, lower, f"{path.name} {banned}")
+        self.assertEqual(uses, ["actions/checkout@v7"])
+
+    def test_csp_style_and_font_sources_are_pinned(self):
+        csp = re.search(
+            r'<meta http-equiv="Content-Security-Policy" content="([^"]+)"',
+            HTML,
+        )
+        self.assertIsNotNone(csp)
+        policy = csp.group(1)
+        style_src = re.search(r"style-src\s+([^;]+)", policy)
+        self.assertIsNotNone(style_src)
+        self.assertEqual(
+            style_src.group(1).strip(),
+            "'self' 'unsafe-inline' https://fonts.googleapis.com",
+        )
+        font_src = re.search(r"font-src\s+([^;]+)", policy)
+        self.assertIsNotNone(font_src)
+        self.assertEqual(
+            font_src.group(1).strip(),
+            "'self' https://fonts.gstatic.com",
+        )
+        lower = policy.lower()
+        self.assertNotIn("https://cdn.", lower)
+        self.assertNotIn("https://unpkg", lower)
+
+    def test_json_ld_is_a_single_restaurant_document(self):
+        blocks = re.findall(
+            r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            HTML,
+            re.DOTALL,
+        )
+        self.assertEqual(len(blocks), 1)
+        payload = json.loads(blocks[0])
+        self.assertIsInstance(payload["@type"], str)
+        self.assertEqual(payload["@type"], "Restaurant")
+        self.assertNotIn("@graph", payload)
+        self.assertNotIn("@id", payload)
+        blob = json.dumps(payload)
+        for banned in (
+            "FoodEstablishmentReservation",
+            "MenuItem",
+            "Offer",
+            "Product",
+            "DeliveryEvent",
+            "Order",
+        ):
+            self.assertNotIn(banned, blob, banned)
+
+    def test_open_graph_is_not_a_product_or_offer(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+        }
+        allowed = {"restaurant.restaurant", "website"}
+        for name, html in pages.items():
+            types = re.findall(
+                r'<meta property="og:type" content="([^"]+)"',
+                html,
+            )
+            self.assertGreaterEqual(len(types), 1, name)
+            for og_type in types:
+                self.assertIn(og_type, allowed, f"{name} og:type {og_type}")
+            lower = html.lower()
+            for banned in (
+                'og:type" content="product',
+                'og:type" content="og:product',
+                "product:price",
+                "og:price",
+                "twitter:label",
+                "twitter:data",
+                "product:availability",
+            ):
+                self.assertNotIn(banned, lower, f"{name} {banned}")
+
+    def test_public_markup_has_no_protocol_relative_urls(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        for name, html in pages.items():
+            self.assertIsNone(
+                re.search(
+                    r"""(?:src|href|content|action)\s*=\s*["']//""",
+                    html,
+                    re.I,
+                ),
+                f"{name} has a protocol-relative URL",
+            )
+            for value in re.findall(r'(?:src|href)="([^"]+)"', html, re.I):
+                self.assertFalse(
+                    value.startswith("//") or value.startswith("\\"),
+                    f"{name} src/href starts with // or \\: {value!r}",
+                )
+
+    def test_vercel_cors_is_not_credentialed(self):
+        header_map = {
+            item["key"]: item["value"]
+            for item in VERCEL["headers"][0]["headers"]
+        }
+        keys_lower = {key.lower() for key in header_map}
+        for banned in (
+            "access-control-allow-credentials",
+            "access-control-allow-methods",
+            "access-control-allow-headers",
+        ):
+            self.assertNotIn(banned, keys_lower, banned)
+        origin_keys = [
+            key
+            for key in header_map
+            if key.lower() == "access-control-allow-origin"
+        ]
+        self.assertEqual(len(origin_keys), 1)
+        origin = header_map[origin_keys[0]]
+        self.assertEqual(origin, "https://dearsaigon.com")
+        self.assertNotEqual(origin, "*")
+        blob = json.dumps(VERCEL).lower()
+        self.assertNotIn('"*"', blob)
+
 
 if __name__ == "__main__":
     unittest.main()
