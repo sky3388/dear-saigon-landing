@@ -976,6 +976,198 @@ class SafeFoundationTests(unittest.TestCase):
         blob = json.dumps(VERCEL).lower()
         self.assertNotIn('"*"', blob)
 
+    def test_public_link_rels_are_allowlisted(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        allowed = {"icon", "canonical", "preconnect", "stylesheet"}
+        found = set()
+        for name, html in pages.items():
+            for tag in re.findall(r"<link\b[^>]*>", html, re.I):
+                rel = re.search(r'\brel="([^"]+)"', tag, re.I)
+                self.assertIsNotNone(rel, tag)
+                tokens = {part.lower() for part in rel.group(1).split()}
+                self.assertTrue(
+                    tokens <= allowed,
+                    f"{name} link rel {sorted(tokens)} is not allowlisted: {tag}",
+                )
+                found |= tokens
+                lower = tag.lower()
+                for banned in (
+                    "dns-prefetch",
+                    "prefetch",
+                    "preload",
+                    "prerender",
+                    "modulepreload",
+                    "speculationrules",
+                    "importmap",
+                    "manifest",
+                    "apple-touch-icon",
+                    "alternate",
+                ):
+                    self.assertNotIn(banned, lower, f"{name} {banned}")
+        self.assertTrue({"icon", "preconnect", "stylesheet"} <= found)
+
+    def test_watchdog_token_is_not_sent_on_http(self):
+        self.assertIn("GH_TOKEN: ${{ github.token }}", WATCHDOG)
+        curl_lines = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bcurl\b", line)
+        ]
+        self.assertEqual(len(curl_lines), 1)
+        curl = curl_lines[0]
+        self.assertIn('"$SITE"', curl)
+        for banned in (
+            "GH_TOKEN",
+            "github.token",
+            "Authorization",
+            "api.github.com",
+            "-H",
+            "--header",
+            "-u ",
+            "--user",
+        ):
+            self.assertNotIn(banned, curl, banned)
+        self.assertNotIn("curl", WATCHDOG.split("gh issue list", 1)[1])
+
+    def test_deploy_header_names_are_exactly_the_fail_closed_set(self):
+        headers = VERCEL["headers"][0]["headers"]
+        keys = [item["key"] for item in headers]
+        self.assertEqual(
+            keys,
+            [
+                "Access-Control-Allow-Origin",
+                "X-Content-Type-Options",
+                "Referrer-Policy",
+                "X-Frame-Options",
+                "Permissions-Policy",
+            ],
+        )
+        header_map = {item["key"]: item["value"] for item in headers}
+        self.assertEqual(
+            header_map["Permissions-Policy"],
+            "camera=(), microphone=(), geolocation=()",
+        )
+        policy = header_map["Permissions-Policy"].lower()
+        for banned in ("payment", "interest-cohort", "*", "https:"):
+            self.assertNotIn(banned, policy, banned)
+
+    def test_runtime_js_has_no_payment_or_sensor_apis(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        menu_js = (ROOT / "js" / "menu.js").read_text(encoding="utf-8")
+        data_js = (ROOT / "js" / "menu-data.js").read_text(encoding="utf-8")
+        for blob in (site_js, menu_js, data_js):
+            for banned in (
+                "PaymentRequest",
+                "ApplePaySession",
+                "google.payments",
+                "getUserMedia",
+                "mediaDevices",
+                "navigator.credentials",
+                "navigator.bluetooth",
+                "navigator.usb",
+                "navigator.clipboard",
+                "showDirectoryPicker",
+                "requestMIDIAccess",
+                "webkitRequestFileSystem",
+            ):
+                self.assertNotIn(banned, blob, banned)
+
+    def test_public_pages_have_no_app_banners_or_pixels(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        for name, html in pages.items():
+            lower = html.lower()
+            for banned in (
+                "apple-itunes-app",
+                "google-play-app",
+                "fb:app_id",
+                "facebook-domain-verification",
+                "google-site-verification",
+                "hotjar",
+                "cdn.segment.com",
+                "js.sentry-cdn",
+                "mixpanel",
+                "clarity.ms",
+                "googlesyndication",
+                "doubleclick.net",
+                "connect.facebook.net",
+            ):
+                self.assertNotIn(banned, lower, f"{name} {banned}")
+
+    def test_json_ld_hasmenu_is_exactly_the_native_page(self):
+        match = re.search(
+            r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            HTML,
+            re.DOTALL,
+        )
+        payload = json.loads(match.group(1))
+        self.assertEqual(
+            payload["hasMenu"],
+            "https://skywalker8888.github.io/dear-saigon-landing/menu.html",
+        )
+        self.assertEqual(
+            payload["url"],
+            "https://skywalker8888.github.io/dear-saigon-landing/",
+        )
+        for banned in (
+            "clover",
+            "doordash",
+            "ubereats",
+            "skipthedishes",
+            "stripe",
+            "order",
+            "checkout",
+        ):
+            self.assertNotIn(banned, payload["hasMenu"].lower(), banned)
+            self.assertNotIn(banned, payload["url"].lower(), banned)
+
+    def test_workflows_do_not_deploy_or_dispatch(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        files = sorted(
+            list(workflow_dir.glob("*.yml")) + list(workflow_dir.glob("*.yaml"))
+        )
+        self.assertGreaterEqual(len(files), 2)
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            lower = text.lower()
+            for banned in (
+                "repository_dispatch",
+                "workflow_run",
+                "deployment:",
+                "environment:",
+                "vercel deploy",
+                "gh release",
+                "peaceiris/actions-gh-pages",
+                "jamesives/github-pages-deploy-action",
+            ):
+                self.assertNotIn(banned, lower, f"{path.name} {banned}")
+            self.assertNotIn("\n  push:", text, path.name)
+            self.assertNotIn("\n  release:", text, path.name)
+
+    def test_csp_has_no_report_collector(self):
+        csp = re.search(
+            r'<meta http-equiv="Content-Security-Policy" content="([^"]+)"',
+            HTML,
+        )
+        self.assertIsNotNone(csp)
+        policy = csp.group(1).lower()
+        self.assertIn("connect-src 'none'", policy)
+        for banned in (
+            "report-uri",
+            "report-to",
+            "connect-src *",
+            "connect-src https:",
+            "connect-src http:",
+            "script-src-elem",
+            "strict-dynamic",
+        ):
+            self.assertNotIn(banned, policy, banned)
+
 
 if __name__ == "__main__":
     unittest.main()

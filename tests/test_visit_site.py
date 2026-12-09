@@ -431,6 +431,49 @@ class VisitOnlySiteTests(unittest.TestCase):
             ):
                 self.assertNotIn(banned, blob, banned)
 
+    def test_menu_innerhtml_only_targets_menu_app(self):
+        self.assertIn('var root = document.getElementById("menuApp");', MENU_JS)
+        self.assertEqual(MENU_JS.count("innerHTML"), 1)
+        self.assertIn("root.innerHTML = html;", MENU_JS)
+        self.assertNotIn("document.body.innerHTML", MENU_JS)
+        self.assertNotIn("document.documentElement.innerHTML", MENU_JS)
+        self.assertNotIn("insertAdjacentHTML", MENU_JS)
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+
+    def test_srcset_and_script_src_stay_same_origin(self):
+        pages = {
+            "index.html": INDEX,
+            "menu.html": MENU,
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        srcset_found = 0
+        for name, html in pages.items():
+            for source in re.findall(r'\bsrcset="([^"]+)"', html):
+                for candidate in source.split(","):
+                    path = candidate.strip().split()[0]
+                    srcset_found += 1
+                    self.assertFalse(
+                        path.startswith(("http://", "https://", "//", "data:")),
+                        f"{name} remote srcset {path!r}",
+                    )
+                    self.assertTrue(path.startswith("assets/"), path)
+                    self.assertNotIn("..", path)
+                    self.assertTrue((ROOT / path).is_file(), path)
+            for tag in re.findall(r"<script\b[^>]*>", html, re.I):
+                src = re.search(r'\bsrc="([^"]+)"', tag, re.I)
+                if src:
+                    path = src.group(1)
+                    self.assertTrue(
+                        path.startswith("js/") and path.endswith(".js"),
+                        f"{name} script src {path!r}",
+                    )
+                    self.assertNotIn("..", path)
+                    self.assertNotIn("crossorigin", tag.lower())
+                    self.assertNotIn('type="module"', tag.lower())
+                    self.assertTrue((ROOT / path).is_file(), path)
+                self.assertNotIn("importmap", tag.lower())
+        self.assertGreaterEqual(srcset_found, 3)
+
 
 if __name__ == "__main__":
     unittest.main()
