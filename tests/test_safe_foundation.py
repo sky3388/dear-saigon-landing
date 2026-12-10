@@ -1168,6 +1168,131 @@ class SafeFoundationTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, policy, banned)
 
+    def test_hours_status_is_written_with_textcontent(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("t.textContent = s.text", site_js)
+        self.assertIn('el.querySelector(".status-text")', site_js)
+        self.assertNotIn("t.innerHTML", site_js)
+        self.assertNotIn("el.innerHTML", site_js)
+        self.assertNotIn("innerHTML = s.text", site_js)
+        self.assertNotIn("insertAdjacentHTML", site_js)
+        self.assertNotIn("outerHTML", site_js)
+
+    def test_json_ld_keys_are_exactly_the_public_fact_set(self):
+        match = re.search(
+            r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            HTML,
+            re.DOTALL,
+        )
+        payload = json.loads(match.group(1))
+        self.assertEqual(
+            set(payload),
+            {
+                "@context",
+                "@type",
+                "name",
+                "image",
+                "servesCuisine",
+                "telephone",
+                "address",
+                "url",
+                "hasMenu",
+                "openingHoursSpecification",
+            },
+        )
+        self.assertEqual(
+            set(payload["address"]),
+            {
+                "@type",
+                "streetAddress",
+                "addressLocality",
+                "addressRegion",
+                "postalCode",
+                "addressCountry",
+            },
+        )
+
+    def test_workflow_files_are_exactly_the_fail_closed_set(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        names = sorted(path.name for path in workflow_dir.iterdir() if path.is_file())
+        self.assertEqual(names, ["pr-safety.yml", "watchdog.yml"])
+        for extra in (
+            "deploy.yml",
+            "pages.yml",
+            "release.yml",
+            "publish.yml",
+            "vercel.yml",
+        ):
+            self.assertFalse((workflow_dir / extra).exists(), extra)
+
+    def test_css_has_no_script_or_binding_sinks(self):
+        lower = CSS.lower()
+        for banned in (
+            "javascript:",
+            "expression(",
+            "behavior:url",
+            "behavior: url",
+            "-moz-binding",
+            "url(data:",
+            "url(https:",
+            "url(http:",
+            "url(//",
+            "@import",
+        ):
+            self.assertNotIn(banned, lower, banned)
+
+    def test_http_equiv_is_csp_only(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        for name, html in pages.items():
+            equivs = [
+                value.lower()
+                for value in re.findall(
+                    r'http-equiv=["\']([^"\']+)["\']', html, re.I
+                )
+            ]
+            if name == "index.html":
+                self.assertEqual(equivs, ["content-security-policy"])
+            else:
+                self.assertEqual(equivs, [], name)
+            for banned in (
+                "refresh",
+                "set-cookie",
+                "x-ua-compatible",
+                "pragma",
+                "window-target",
+                "content-type",
+            ):
+                self.assertNotIn(banned, equivs, f"{name} http-equiv {banned}")
+
+    def test_csp_does_not_widen_frame_worker_or_media(self):
+        csp = re.search(
+            r'<meta http-equiv="Content-Security-Policy" content="([^"]+)"',
+            HTML,
+        )
+        self.assertIsNotNone(csp)
+        policy = csp.group(1).lower()
+        self.assertIn("default-src 'self'", policy)
+        self.assertIn("object-src 'none'", policy)
+        for banned in (
+            "frame-src *",
+            "frame-src https:",
+            "frame-src http:",
+            "worker-src *",
+            "worker-src https:",
+            "child-src *",
+            "media-src *",
+            "media-src https:",
+            "manifest-src",
+            "prefetch-src",
+            "blob:",
+            "filesystem:",
+        ):
+            self.assertNotIn(banned, policy, banned)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -474,6 +474,112 @@ class VisitOnlySiteTests(unittest.TestCase):
                 self.assertNotIn("importmap", tag.lower())
         self.assertGreaterEqual(srcset_found, 3)
 
+    def test_public_pages_have_no_data_capture_inputs(self):
+        pages = {
+            "index.html": INDEX,
+            "menu.html": MENU,
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        for name, html in pages.items():
+            lower = html.lower()
+            self.assertNotIn("<textarea", lower, name)
+            self.assertNotIn("<select", lower, name)
+            self.assertNotIn("contenteditable", lower, name)
+            inputs = re.findall(r"<input\b[^>]*>", html, re.I)
+            if name != "menu.html":
+                self.assertEqual(inputs, [], name)
+                continue
+            self.assertEqual(len(inputs), 1, inputs)
+            tag = inputs[0]
+            self.assertIn('type="search"', tag)
+            self.assertIn('autocomplete="off"', tag)
+            self.assertIn('id="menuSearch"', tag)
+            self.assertIsNone(re.search(r"\bname\s*=", tag, re.I), tag)
+            self.assertNotIn("formaction", tag.lower())
+            self.assertNotIn("formmethod", tag.lower())
+            for banned in (
+                'type="password"',
+                'type="file"',
+                'type="hidden"',
+                'type="email"',
+                'type="tel"',
+                'type="url"',
+                'type="number"',
+            ):
+                self.assertNotIn(banned, tag.lower(), banned)
+
+    def test_runtime_js_does_not_mutate_location_or_opener(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        for blob in (MENU_JS, site_js, DATA):
+            for banned in (
+                "location.hash =",
+                "location.hash+=",
+                "document.domain",
+                "window.opener",
+                "document.cookie",
+                "navigator.sendBeacon",
+            ):
+                self.assertNotIn(banned, blob, banned)
+        self.assertIn(
+            'var hash = (location.hash || "").replace("#", "");',
+            MENU_JS,
+        )
+
+    def test_menu_category_labels_are_plain_text(self):
+        labels = re.findall(r'^\s*label:\s*"([^"]+)"', DATA, re.M)
+        self.assertGreaterEqual(len(labels), 8)
+        for label in labels:
+            self.assertRegex(label, r"^[A-Za-z0-9 &]+$", label)
+            lower = label.lower()
+            self.assertNotIn("<", label)
+            self.assertNotIn("http", lower)
+            self.assertNotIn("javascript:", lower)
+            self.assertNotIn("tel:", lower)
+
+    def test_watchdog_gh_cli_is_issues_only(self):
+        watchdog = (ROOT / ".github" / "workflows" / "watchdog.yml").read_text(
+            encoding="utf-8"
+        )
+        verbs = re.findall(r"\bgh\s+(\S+)", watchdog)
+        self.assertEqual(set(verbs), {"issue"})
+        self.assertIn("gh issue list", watchdog)
+        self.assertIn("gh issue comment", watchdog)
+        self.assertIn("gh issue create", watchdog)
+        for banned in (
+            "gh api",
+            "gh workflow",
+            "gh gist",
+            "gh secret",
+            "gh variable",
+            "gh run",
+            "gh auth",
+            "gh pr ",
+            "gh repo",
+            "gh release",
+        ):
+            self.assertNotIn(banned, watchdog, banned)
+
+    def test_public_pages_have_no_pwa_or_app_install_hooks(self):
+        pages = {
+            "index.html": INDEX,
+            "menu.html": MENU,
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        for name, html in pages.items():
+            lower = html.lower()
+            for banned in (
+                "apple-mobile-web-app-capable",
+                "apple-mobile-web-app-title",
+                "mobile-web-app-capable",
+                "msapplication-tileimage",
+                "msapplication-config",
+                "msapplication-tilecolor",
+                "service-worker",
+                "navigator.serviceworker",
+                "beforeinstallprompt",
+            ):
+                self.assertNotIn(banned, lower, f"{name} {banned}")
+
 
 if __name__ == "__main__":
     unittest.main()
