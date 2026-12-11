@@ -580,6 +580,60 @@ class VisitOnlySiteTests(unittest.TestCase):
             ):
                 self.assertNotIn(banned, lower, f"{name} {banned}")
 
+    def test_anchors_have_no_ping_or_download_exfil(self):
+        pages = {
+            "index.html": INDEX,
+            "menu.html": MENU,
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        found = 0
+        for name, html in pages.items():
+            tags = re.findall(r"<a\b[^>]*>", html, re.I)
+            self.assertGreaterEqual(len(tags), 3, name)
+            for tag in tags:
+                found += 1
+                self.assertIsNone(
+                    re.search(r"\bping\s*=", tag, re.I),
+                    f"{name} ping attribute: {tag}",
+                )
+                self.assertIsNone(
+                    re.search(r"\bdownload\s*=", tag, re.I),
+                    f"{name} download attribute: {tag}",
+                )
+                self.assertIsNone(
+                    re.search(r"\breferrerpolicy\s*=", tag, re.I),
+                    f"{name} referrerpolicy override: {tag}",
+                )
+        self.assertGreaterEqual(found, 20)
+
+    def test_menu_data_has_no_executable_javascript(self):
+        self.assertTrue(
+            DATA.lstrip().startswith("window.DEAR_SAIGON_MENU = ["),
+            DATA[:80],
+        )
+        self.assertNotIn("function", DATA)
+        self.assertNotIn("=>", DATA)
+        self.assertNotIn("eval(", DATA)
+        self.assertNotIn("new Function", DATA)
+        self.assertNotIn("setTimeout", DATA)
+        self.assertNotIn("setInterval", DATA)
+        self.assertNotIn("document.", DATA)
+        self.assertNotIn("window.location", DATA)
+
+    def test_menu_state_cat_is_only_assigned_from_chips_or_known_hash(self):
+        assigns = re.findall(r"state\.cat\s*=\s*([^;]+);", MENU_JS)
+        self.assertEqual(
+            [item.strip() for item in assigns],
+            ['btn.getAttribute("data-cat")', "hash"],
+        )
+        self.assertIn(
+            'cats.some(function (c) { return c.id === hash; })',
+            MENU_JS,
+        )
+        self.assertIn('btn.getAttribute("data-cat")', MENU_JS)
+        self.assertNotIn("state.cat = location", MENU_JS)
+        self.assertNotIn("state.cat = search", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

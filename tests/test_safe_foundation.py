@@ -1293,6 +1293,194 @@ class SafeFoundationTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, policy, banned)
 
+    def test_csp_policy_is_exactly_the_fail_closed_string(self):
+        csp = re.search(
+            r'<meta http-equiv="Content-Security-Policy" content="([^"]+)"',
+            HTML,
+        )
+        self.assertIsNotNone(csp)
+        self.assertEqual(
+            csp.group(1),
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; connect-src 'none'; font-src 'self' https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'none'",
+        )
+        self.assertEqual(HTML.count("Content-Security-Policy"), 1)
+        self.assertNotIn("Content-Security-Policy-Report-Only", HTML)
+
+    def test_workflow_permissions_are_exactly_the_fail_closed_maps(self):
+        def permission_map(text):
+            match = re.search(
+                r"^permissions:\n((?:[ \t]+\S+:[ \t]+\S+\n)+)",
+                text,
+                re.M,
+            )
+            self.assertIsNotNone(match)
+            return dict(re.findall(r"^\s+(\S+):\s+(\S+)\s*$", match.group(1), re.M))
+
+        pr_safety = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(permission_map(pr_safety), {"contents": "read"})
+        self.assertEqual(
+            permission_map(WATCHDOG),
+            {"issues": "write", "contents": "read"},
+        )
+        for text in (pr_safety, WATCHDOG):
+            for banned in (
+                "id-token:",
+                "actions: write",
+                "packages: write",
+                "contents: write",
+                "pull-requests:",
+                "deployments:",
+                "security-events:",
+            ):
+                self.assertNotIn(banned, text, banned)
+
+    def test_workflow_triggers_are_exactly_the_fail_closed_set(self):
+        def on_keys(text):
+            match = re.search(
+                r"^on:\n((?:[ \t].+\n)+)",
+                text,
+                re.M,
+            )
+            self.assertIsNotNone(match)
+            return re.findall(r"^  ([A-Za-z0-9_-]+):", match.group(1), re.M)
+
+        pr_safety = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(on_keys(pr_safety), ["pull_request", "workflow_dispatch"])
+        self.assertEqual(on_keys(WATCHDOG), ["schedule", "workflow_dispatch"])
+        for text in (pr_safety, WATCHDOG):
+            for banned in (
+                "push:",
+                "pull_request_target",
+                "issue_comment:",
+                "workflow_run:",
+                "release:",
+                "repository_dispatch:",
+                "discussion:",
+            ):
+                self.assertNotIn(banned, text, banned)
+
+    def test_json_ld_hours_spec_keys_are_exact(self):
+        match = re.search(
+            r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            HTML,
+            re.DOTALL,
+        )
+        payload = json.loads(match.group(1))
+        specs = payload["openingHoursSpecification"]
+        self.assertEqual(len(specs), 2)
+        allowed = {"@type", "dayOfWeek", "opens", "closes"}
+        for spec in specs:
+            self.assertEqual(set(spec), allowed, spec)
+            self.assertEqual(spec["@type"], "OpeningHoursSpecification")
+            self.assertRegex(spec["opens"], r"^\d{2}:\d{2}$")
+            self.assertRegex(spec["closes"], r"^\d{2}:\d{2}$")
+            for banned in (
+                "validFrom",
+                "validThrough",
+                "url",
+                "description",
+                "hoursAvailable",
+            ):
+                self.assertNotIn(banned, spec, banned)
+
+    def test_public_html_files_are_exactly_the_known_set(self):
+        names = sorted(path.name for path in ROOT.glob("*.html"))
+        self.assertEqual(names, ["index.html", "menu.html", "phone-ai.html"])
+        for extra in (
+            "order.html",
+            "checkout.html",
+            "cart.html",
+            "pay.html",
+            "reservations.html",
+        ):
+            self.assertFalse((ROOT / extra).exists(), extra)
+
+    def test_runtime_js_files_are_exactly_the_known_set(self):
+        js_dir = ROOT / "js"
+        names = sorted(path.name for path in js_dir.glob("*.js"))
+        self.assertEqual(names, ["menu-data.js", "menu.js", "site.js"])
+        for extra in (
+            "analytics.js",
+            "checkout.js",
+            "hours.js",
+            "vendor.js",
+        ):
+            self.assertFalse((js_dir / extra).exists(), extra)
+
+    def test_script_tags_are_json_ld_or_local_src_only(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        expected_src = {
+            "index.html": ["js/site.js"],
+            "menu.html": ["js/menu-data.js", "js/menu.js", "js/site.js"],
+            "phone-ai.html": [],
+        }
+        for name, html in pages.items():
+            tags = re.findall(r"<script\b([^>]*)>", html, re.I)
+            srcs = []
+            inline_count = 0
+            for attrs in tags:
+                src = re.search(r'\bsrc="([^"]+)"', attrs, re.I)
+                script_type = re.search(r'\btype="([^"]+)"', attrs, re.I)
+                if src:
+                    srcs.append(src.group(1))
+                    self.assertTrue(
+                        src.group(1).startswith("js/") and src.group(1).endswith(".js"),
+                        f"{name} script src {src.group(1)!r}",
+                    )
+                    continue
+                inline_count += 1
+                if name == "index.html":
+                    self.assertEqual(script_type.group(1), "application/ld+json")
+                else:
+                    self.assertTrue(
+                        script_type is None
+                        or script_type.group(1).lower()
+                        in {"text/javascript", "application/javascript"},
+                        f"{name} unexpected inline script type {attrs!r}",
+                    )
+            self.assertEqual(srcs, expected_src[name], name)
+            if name == "menu.html":
+                self.assertEqual(inline_count, 0, name)
+            else:
+                self.assertEqual(inline_count, 1, name)
+
+    def test_concept_inline_script_has_no_network_or_dom_sinks(self):
+        phone = (ROOT / "phone-ai.html").read_text(encoding="utf-8")
+        blocks = re.findall(
+            r"<script\b([^>]*)>(.*?)</script>",
+            phone,
+            re.I | re.S,
+        )
+        self.assertEqual(len(blocks), 1)
+        attrs, body = blocks[0]
+        self.assertNotIn("src=", attrs.lower())
+        self.assertIn("IntersectionObserver", body)
+        self.assertIn("prefers-reduced-motion", body)
+        for banned in (
+            "fetch(",
+            "XMLHttpRequest",
+            "WebSocket",
+            "eval(",
+            "innerHTML",
+            "document.write",
+            "document.cookie",
+            "localStorage",
+            "sessionStorage",
+            "location.href",
+            "window.open",
+            "Function(",
+            "import(",
+        ):
+            self.assertNotIn(banned, body, banned)
+
 
 if __name__ == "__main__":
     unittest.main()
