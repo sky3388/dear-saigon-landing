@@ -1481,6 +1481,137 @@ class SafeFoundationTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, body, banned)
 
+    def test_watchdog_schedule_is_exactly_the_fail_closed_cron(self):
+        crons = re.findall(r"cron:\s*'([^']+)'", WATCHDOG)
+        self.assertEqual(crons, ["17 13 * * *"])
+        self.assertNotIn("cron: '* * * * *'", WATCHDOG)
+        self.assertNotIn('cron: "* * * * *"', WATCHDOG)
+        self.assertEqual(WATCHDOG.count("cron:"), 1)
+        for banned in (
+            "push:",
+            "pull_request:",
+            "workflow_run:",
+            "repository_dispatch:",
+        ):
+            self.assertNotIn(banned, WATCHDOG, banned)
+
+    def test_watchdog_issue_identity_is_exact(self):
+        self.assertIn('title="Dear Saigon watchdog: action needed"', WATCHDOG)
+        self.assertIn('--search "in:title $title"', WATCHDOG)
+        self.assertIn('gh issue list --repo "$GITHUB_REPOSITORY"', WATCHDOG)
+        self.assertIn('gh issue create --repo "$GITHUB_REPOSITORY"', WATCHDOG)
+        self.assertIn('gh issue comment "$existing" --repo "$GITHUB_REPOSITORY"', WATCHDOG)
+        self.assertNotIn("--repo sky3388/", WATCHDOG)
+        self.assertNotIn("gh issue delete", WATCHDOG)
+        self.assertNotIn("gh issue edit", WATCHDOG)
+        self.assertNotIn("gh issue close", WATCHDOG)
+
+    def test_hours_clock_uses_toronto_not_local(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn('timeZone: "America/Toronto"', site_js)
+        self.assertIn("hour12: false", site_js)
+        self.assertIn("parseInt(map.hour, 10) % 24", site_js)
+        self.assertIn("Intl.DateTimeFormat", site_js)
+        for banned in (
+            "getHours(",
+            "getDay(",
+            "getTimezoneOffset(",
+            "toLocaleString(",
+            "Date.now()",
+        ):
+            self.assertNotIn(banned, site_js, banned)
+        self.assertEqual(site_js.count("America/Toronto"), 1)
+
+    def test_hours_status_only_mutates_hours_pills(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(
+            site_js.count('querySelectorAll("[data-hours-pill]")'),
+            1,
+        )
+        self.assertIn(
+            'el.classList.remove("is-open", "is-closed")',
+            site_js,
+        )
+        self.assertIn(
+            'el.classList.add(s.open ? "is-open" : "is-closed")',
+            site_js,
+        )
+        self.assertNotIn("document.body.classList", site_js)
+        self.assertNotIn("document.documentElement.classList", site_js)
+        self.assertNotIn('querySelectorAll(".status-text")', site_js)
+        self.assertNotIn('querySelectorAll("*")', site_js)
+
+    def test_hours_poll_is_one_minute_not_a_busy_loop(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(site_js.count("setInterval("), 1)
+        self.assertIn("setInterval(render, 60000)", site_js)
+        self.assertNotIn("setInterval(render, 0)", site_js)
+        self.assertNotIn("setInterval(render, 1000)", site_js)
+        self.assertNotIn("requestAnimationFrame", site_js)
+        self.assertNotIn("setTimeout(", site_js)
+        self.assertNotIn("while (true)", site_js)
+
+    def test_nav_toggle_only_flips_open_state(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn('document.querySelector(".topbar")', site_js)
+        self.assertIn('document.querySelector(".nav-toggle")', site_js)
+        self.assertIn("if (!bar || !btn) return", site_js)
+        self.assertIn('bar.classList.toggle("is-open")', site_js)
+        self.assertIn(
+            'btn.setAttribute("aria-expanded", open ? "true" : "false")',
+            site_js,
+        )
+        self.assertNotIn("bar.innerHTML", site_js)
+        self.assertNotIn("btn.innerHTML", site_js)
+        self.assertNotIn("location.href", site_js)
+        self.assertNotIn("window.open", site_js)
+
+    def test_pr_safety_pins_checkout_without_write_credentials(self):
+        workflow = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("uses: actions/checkout@v7", workflow)
+        self.assertIn("fetch-depth: 0", workflow)
+        self.assertNotIn("persist-credentials: true", workflow)
+        self.assertNotIn("token:", workflow)
+        self.assertNotIn("ssh-key:", workflow)
+        self.assertNotIn("secrets.", workflow)
+        self.assertNotIn("github.token", workflow)
+        self.assertNotIn("permissions: write-all", workflow)
+        self.assertEqual(
+            re.findall(r"^\s+uses:\s*(\S+)", workflow, re.M),
+            ["actions/checkout@v7"],
+        )
+
+    def test_css_files_are_exactly_the_known_set(self):
+        css_dir = ROOT / "css"
+        names = sorted(path.name for path in css_dir.glob("*.css"))
+        self.assertEqual(names, ["site.css"])
+        for extra in (
+            "vendor.css",
+            "analytics.css",
+            "checkout.css",
+            "theme.css",
+        ):
+            self.assertFalse((css_dir / extra).exists(), extra)
+
+    def test_json_ld_address_region_and_country_are_exact(self):
+        match = re.search(
+            r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            HTML,
+            re.DOTALL,
+        )
+        payload = json.loads(match.group(1))
+        address = payload["address"]
+        self.assertEqual(address["@type"], "PostalAddress")
+        self.assertEqual(address["streetAddress"], "2405 Fairview St, Unit 3")
+        self.assertEqual(address["addressLocality"], "Burlington")
+        self.assertEqual(address["addressRegion"], "ON")
+        self.assertEqual(address["postalCode"], "L7R 2E4")
+        self.assertEqual(address["addressCountry"], "CA")
+        self.assertNotEqual(address["addressLocality"], "Toronto")
+        self.assertNotEqual(address["addressCountry"], "US")
+
 
 if __name__ == "__main__":
     unittest.main()

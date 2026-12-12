@@ -634,6 +634,33 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("state.cat = location", MENU_JS)
         self.assertNotIn("state.cat = search", MENU_JS)
 
+    def test_state_q_is_only_assigned_from_search_input(self):
+        self.assertIn('var state = { cat: "all", q: "", veg: false };', MENU_JS)
+        assigns = re.findall(r"state\.q\s*=\s*([^;]+);", MENU_JS)
+        self.assertEqual(
+            [item.strip() for item in assigns],
+            ["search.value.trim().toLowerCase()"],
+        )
+        self.assertIn(
+            'search.addEventListener("input", function () {',
+            MENU_JS,
+        )
+        self.assertNotIn("state.q = location", MENU_JS)
+        self.assertNotIn("state.q = hash", MENU_JS)
+        self.assertNotIn("state.q = decodeURI", MENU_JS)
+
+    def test_state_veg_is_only_a_boolean_toggle(self):
+        assigns = re.findall(r"state\.veg\s*=\s*([^;]+);", MENU_JS)
+        self.assertEqual([item.strip() for item in assigns], ["!state.veg"])
+        self.assertIn(
+            'veg.setAttribute("aria-pressed", state.veg ? "true" : "false")',
+            MENU_JS,
+        )
+        self.assertIn('veg.classList.toggle("is-on", state.veg)', MENU_JS)
+        self.assertNotIn("state.veg = location", MENU_JS)
+        self.assertNotIn("state.veg = search", MENU_JS)
+        self.assertNotIn("state.veg = hash", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
