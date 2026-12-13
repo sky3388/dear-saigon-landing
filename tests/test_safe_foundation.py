@@ -1612,6 +1612,122 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotEqual(address["addressLocality"], "Toronto")
         self.assertNotEqual(address["addressCountry"], "US")
 
+    def test_watchdog_curl_only_fetches_github_pages_landing(self):
+        curl_lines = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bcurl\b", line)
+        ]
+        self.assertEqual(len(curl_lines), 1)
+        curl = curl_lines[0]
+        self.assertIn('"$SITE"', curl)
+        self.assertIn("-L", curl)
+        self.assertIn("/tmp/p.html", curl)
+        self.assertNotIn("$DOMAIN", curl)
+        self.assertNotIn("dearsaigonburlington.com", curl)
+        self.assertNotIn("https://dearsaigon.com", curl)
+        self.assertNotIn("wget ", WATCHDOG)
+        self.assertNotIn("nc ", WATCHDOG)
+        self.assertNotIn("ssh ", WATCHDOG)
+
+    def test_watchdog_issue_payload_is_site_and_alerts_only(self):
+        self.assertIn(
+            'body=$(printf "Automated check on %s\\n\\n%b\\nSite: %s" "$(date -u)" "$alerts" "$SITE")',
+            WATCHDOG,
+        )
+        issue_block = WATCHDOG.split('if [ -n "$alerts" ]; then', 1)[1]
+        self.assertNotIn("$GH_TOKEN", issue_block)
+        self.assertNotIn("github.token", issue_block)
+        self.assertNotIn("--body-file", issue_block)
+        self.assertNotIn("cat <<", issue_block)
+        self.assertIn('--body "$body"', issue_block)
+
+    def test_ci_runs_on_github_hosted_ubuntu_only(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        files = sorted(
+            list(workflow_dir.glob("*.yml")) + list(workflow_dir.glob("*.yaml"))
+        )
+        self.assertEqual(
+            [path.name for path in files],
+            ["pr-safety.yml", "watchdog.yml"],
+        )
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count("runs-on:"), 1, path.name)
+            self.assertIn("runs-on: ubuntu-latest", text)
+            self.assertNotIn("self-hosted", text)
+            self.assertNotIn("container:", text)
+            self.assertNotIn("runs-on: windows", text)
+            self.assertNotIn("runs-on: macos", text)
+
+    def test_pr_safety_diff_check_compares_base_ref_to_head(self):
+        workflow = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'git diff --check "origin/${{ github.base_ref }}...HEAD"',
+            workflow,
+        )
+        self.assertNotIn("git push", workflow)
+        self.assertNotIn("git commit", workflow)
+        self.assertNotIn("git rebase", workflow)
+        self.assertNotIn("git merge", workflow)
+        self.assertNotIn("git force", workflow)
+        self.assertNotIn("GITHUB_TOKEN", workflow)
+
+    def test_hours_open_windows_match_published_schedule(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("0: [11, 21]", site_js)
+        self.assertIn("2: [11, 21]", site_js)
+        self.assertIn("3: [11, 21]", site_js)
+        self.assertIn("4: [11, 21]", site_js)
+        self.assertIn("5: [11, 22]", site_js)
+        self.assertIn("6: [11, 22]", site_js)
+        self.assertNotIn("0: [11, 22]", site_js)
+        self.assertNotIn("2: [11, 22]", site_js)
+        self.assertNotIn("5: [11, 21]", site_js)
+        self.assertNotIn("6: [11, 21]", site_js)
+
+    def test_json_ld_image_is_the_local_hero_asset(self):
+        match = re.search(
+            r'<script type="application/ld\+json">\s*(\{.*?\})\s*</script>',
+            HTML,
+            re.DOTALL,
+        )
+        payload = json.loads(match.group(1))
+        self.assertEqual(
+            payload["image"],
+            "https://skywalker8888.github.io/dear-saigon-landing/assets/hero-platter-1200.jpg",
+        )
+        self.assertTrue((ROOT / "assets/hero-platter-1200.jpg").is_file())
+        lower = payload["image"].lower()
+        for banned in (
+            "cloudinary",
+            "imgur",
+            "unsplash",
+            "googleusercontent",
+            "fbcdn",
+        ):
+            self.assertNotIn(banned, lower, banned)
+
+    def test_concept_page_is_the_only_noindex_html(self):
+        phone = (ROOT / "phone-ai.html").read_text(encoding="utf-8")
+        menu = (ROOT / "menu.html").read_text(encoding="utf-8")
+        self.assertIn('name="robots" content="noindex,nofollow"', phone)
+        self.assertIn('name="robots" content="index,follow"', HTML)
+        self.assertIn('name="robots" content="index,follow"', menu)
+        self.assertNotIn("noindex", HTML.lower())
+        self.assertNotIn("noindex", menu.lower())
+        self.assertNotIn("index,follow", phone.lower())
+
+    def test_reveal_observer_unobserves_after_reveal(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("new IntersectionObserver", site_js)
+        self.assertIn("io.unobserve(el)", site_js)
+        self.assertIn('el.classList.add("in")', site_js)
+        self.assertIn("threshold: 0.14", site_js)
+        self.assertIn('querySelectorAll(".reveal")', site_js)
+        self.assertNotIn("io.observe(document)", site_js)
+        self.assertNotIn('querySelectorAll("*")', site_js)
+
 
 if __name__ == "__main__":
     unittest.main()

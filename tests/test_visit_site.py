@@ -661,6 +661,53 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("state.veg = search", MENU_JS)
         self.assertNotIn("state.veg = hash", MENU_JS)
 
+    def test_menu_event_listeners_are_click_and_input_only(self):
+        listeners = re.findall(r'\.addEventListener\("([^"]+)"', MENU_JS)
+        self.assertEqual(listeners, ["click", "input", "click"])
+        self.assertIn('chips.addEventListener("click"', MENU_JS)
+        self.assertIn('search.addEventListener("input"', MENU_JS)
+        self.assertIn('veg.addEventListener("click"', MENU_JS)
+        for banned in (
+            'addEventListener("submit"',
+            'addEventListener("change"',
+            'addEventListener("hashchange"',
+            'addEventListener("message"',
+            'addEventListener("storage"',
+        ):
+            self.assertNotIn(banned, MENU_JS, banned)
+
+    def test_menu_hash_is_stripped_not_decoded(self):
+        self.assertIn(
+            'var hash = (location.hash || "").replace("#", "");',
+            MENU_JS,
+        )
+        self.assertIn(
+            "cats.some(function (c) { return c.id === hash; })",
+            MENU_JS,
+        )
+        for banned in (
+            "decodeURIComponent",
+            "decodeURI(",
+            "unescape(",
+            "atob(",
+            "escape(",
+            "encodeURIComponent",
+        ):
+            self.assertNotIn(banned, MENU_JS, banned)
+
+    def test_menu_chip_pressed_state_only_targets_data_cat(self):
+        self.assertEqual(MENU_JS.count('querySelectorAll("[data-cat]")'), 2)
+        self.assertIn(
+            'el.setAttribute("aria-pressed", el === btn ? "true" : "false")',
+            MENU_JS,
+        )
+        self.assertIn('el.classList.toggle("is-on", el === btn)', MENU_JS)
+        self.assertIn('e.target.closest("[data-cat]")', MENU_JS)
+        self.assertNotIn("chips.innerHTML", MENU_JS)
+        self.assertNotIn("btn.innerHTML", MENU_JS)
+        self.assertNotIn('querySelectorAll("button")', MENU_JS)
+        self.assertNotIn('querySelectorAll("*")', MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
