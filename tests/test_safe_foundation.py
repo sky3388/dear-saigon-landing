@@ -1728,6 +1728,125 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("io.observe(document)", site_js)
         self.assertNotIn('querySelectorAll("*")', site_js)
 
+    def test_watchdog_missing_menu_link_does_not_open_an_issue(self):
+        self.assertIn('if grep -q "menu.html" /tmp/p.html; then', WATCHDOG)
+        self.assertIn("Homepage does not link to menu.html.", WATCHDOG)
+        menu_block = WATCHDOG.split(
+            "# 6) Native menu remains available from the homepage.", 1
+        )[1].split("# Raise an issue", 1)[0]
+        self.assertNotIn("alerts=", menu_block)
+        alert_lines = [
+            line for line in WATCHDOG.splitlines() if "alerts=" in line
+        ]
+        self.assertNotIn("menu.html", "\n".join(alert_lines))
+
+    def test_watchdog_visit_only_wording_grep_is_exact(self):
+        self.assertIn(
+            'grep -Eqi "Checkout|Pay Now|ready in ~20 min|no app fees"',
+            WATCHDOG,
+        )
+        self.assertIn(
+            'grep -q "Online ordering is not enabled on this page."',
+            WATCHDOG,
+        )
+        self.assertIn("Google listing links are allowed", WATCHDOG)
+        self.assertNotIn('grep -Eqi "order"', WATCHDOG)
+        self.assertNotIn('grep -Eqi "Order"', WATCHDOG)
+
+    def test_watchdog_issue_list_is_open_state_only(self):
+        self.assertIn(
+            'existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title $title"',
+            WATCHDOG,
+        )
+        self.assertNotIn("--state all", WATCHDOG)
+        self.assertNotIn("--state closed", WATCHDOG)
+        self.assertNotIn("gh issue list --web", WATCHDOG)
+        self.assertNotIn("gh issue list --json", WATCHDOG.split("--json number", 1)[0])
+
+    def test_watchdog_issue_writes_fail_open(self):
+        self.assertIn(
+            'gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body" || true',
+            WATCHDOG,
+        )
+        self.assertIn(
+            'gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" || true',
+            WATCHDOG,
+        )
+        self.assertEqual(WATCHDOG.count("gh issue comment"), 1)
+        self.assertEqual(WATCHDOG.count("gh issue create"), 1)
+
+    def test_hours_weekday_map_is_sun_through_sat(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "var wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };",
+            site_js,
+        )
+        self.assertIn('weekday: "short"', site_js)
+        self.assertIn("formatToParts(new Date())", site_js)
+        self.assertNotIn("Sun: 1", site_js)
+        self.assertNotIn("Mon: 0", site_js)
+        self.assertNotIn("Sat: 0", site_js)
+
+    def test_reveal_without_observer_still_shows_content(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches)',
+            site_js,
+        )
+        self.assertIn(
+            'els.forEach(function (e) { e.classList.add("in"); });',
+            site_js,
+        )
+        self.assertIn(".reveal, .reveal.in { opacity: 1; transform: none; }", CSS)
+        self.assertNotIn("els.forEach(function (e) { e.remove(); });", site_js)
+        self.assertNotIn('e.style.display = "none"', site_js)
+        self.assertNotIn("e.hidden = true", site_js)
+
+    def test_site_js_listeners_are_nav_toggle_click_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        listeners = re.findall(r'\.addEventListener\("([^"]+)"', site_js)
+        self.assertEqual(listeners, ["click"])
+        self.assertIn('btn.addEventListener("click"', site_js)
+        for banned in (
+            'addEventListener("hashchange"',
+            'addEventListener("message"',
+            'addEventListener("storage"',
+            'addEventListener("submit"',
+            'addEventListener("load"',
+        ):
+            self.assertNotIn(banned, site_js, banned)
+
+    def test_hours_open_interval_is_half_open(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "now.minutes >= today[0] * 60 && now.minutes < today[1] * 60",
+            site_js,
+        )
+        self.assertNotIn("now.minutes <= today[1] * 60", site_js)
+        self.assertNotIn("now.minutes > today[1] * 60", site_js)
+
+    def test_watchdog_up_check_requires_http_200_and_brand(self):
+        self.assertIn(
+            '[ "$code" = "200" ] && grep -q "DEAR SAIGON" /tmp/p.html',
+            WATCHDOG,
+        )
+        self.assertEqual(WATCHDOG.count('[ "$code" = "200" ]'), 1)
+        self.assertIn("Website DOWN or broken", WATCHDOG)
+        self.assertNotIn('[ "$code" = "301" ]', WATCHDOG)
+        self.assertNotIn('[ "$code" = "000" ]', WATCHDOG)
+
+    def test_watchdog_dns_uses_socket_lookup_only(self):
+        dns_block = WATCHDOG.split(
+            "# 2) Observe custom-domain DNS", 1
+        )[1].split("# 3)", 1)[0]
+        self.assertIn(
+            "python3 -c \"import socket,sys; socket.gethostbyname('$DOMAIN')\"",
+            dns_block,
+        )
+        self.assertIn("This check does not authorize a Pages or DNS change.", dns_block)
+        for banned in ("curl", "wget", "urllib", "requests", "http.client"):
+            self.assertNotIn(banned, dns_block, banned)
+
 
 if __name__ == "__main__":
     unittest.main()

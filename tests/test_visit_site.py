@@ -708,6 +708,18 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn('querySelectorAll("button")', MENU_JS)
         self.assertNotIn('querySelectorAll("*")', MENU_JS)
 
+    def test_menu_empty_categories_are_skipped_before_empty_state(self):
+        self.assertIn("if (!items.length) return;", MENU_JS)
+        self.assertIn("if (!shown) {", MENU_JS)
+        self.assertIn(
+            '<p class="menu-empty">No dishes match that search. Try another word, or call us and we will help you choose.</p>',
+            MENU_JS,
+        )
+        blob = MENU_JS.lower()
+        for banned in ("stripe", "checkout", "add to cart", "order online"):
+            self.assertNotIn(banned, blob, banned)
+        self.assertNotIn("if (!items.length) html +=", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
