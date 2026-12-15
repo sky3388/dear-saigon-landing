@@ -1847,6 +1847,119 @@ class SafeFoundationTests(unittest.TestCase):
         for banned in ("curl", "wget", "urllib", "requests", "http.client"):
             self.assertNotIn(banned, dns_block, banned)
 
+    def test_hours_fmt_time_is_12_hour_with_am_pm(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn('var ampm = hour24 >= 12 ? "pm" : "am";', site_js)
+        self.assertIn("var h = hour24 % 12; if (h === 0) h = 12;", site_js)
+        self.assertIn("return h + ampm;", site_js)
+        self.assertIn("fmtTime(today[0])", site_js)
+        self.assertIn("fmtTime(today[1])", site_js)
+        self.assertNotIn("toLocaleTimeString", site_js)
+        self.assertNotIn("hour24 + \":00\"", site_js)
+        self.assertNotIn("padStart", site_js)
+
+    def test_hours_next_opening_skips_closed_days(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'if (today && now.minutes < today[0] * 60) return "today " + fmtTime(today[0]);',
+            site_js,
+        )
+        self.assertIn("for (var i = 1; i <= 7; i++) {", site_js)
+        self.assertIn("var d = (now.day + i) % 7;", site_js)
+        self.assertIn("if (HOURS[d]) {", site_js)
+        self.assertIn('var label = i === 1 ? "tomorrow" : DAY_NAMES[d];', site_js)
+        self.assertIn('return "soon";', site_js)
+        self.assertNotIn("HOURS[now.day + 1]", site_js)
+        self.assertNotIn("return DAY_NAMES[now.day]", site_js)
+
+    def test_hours_near_close_copy_uses_sixty_minute_threshold(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("var minsLeft = today[1] * 60 - now.minutes;", site_js)
+        self.assertIn(
+            'if (minsLeft <= 60) return { open: true, text: "Open now · closes " + fmtTime(today[1]) };',
+            site_js,
+        )
+        self.assertIn(
+            'return { open: true, text: "Open now · until " + fmtTime(today[1]) };',
+            site_js,
+        )
+        self.assertIn(
+            'return { open: false, text: "Closed — opens " + nextOpening(now) };',
+            site_js,
+        )
+        self.assertNotIn("minsLeft <= 0", site_js)
+        self.assertNotIn("minsLeft < 60", site_js)
+        self.assertNotIn("Order now", site_js)
+
+    def test_hours_day_names_are_sun_through_sat(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'var DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];',
+            site_js,
+        )
+        self.assertLess(site_js.index("Sunday"), site_js.index("Monday"))
+        self.assertNotIn('DAY_NAMES = ["Monday"', site_js)
+        self.assertNotIn('"Mon"', site_js.split("var wdMap", 1)[0])
+        self.assertNotIn("DAY_NAMES[now.day + i]", site_js)
+
+    def test_toronto_minutes_use_hour_and_minute_parts(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "minutes: (parseInt(map.hour, 10) % 24) * 60 + parseInt(map.minute, 10)",
+            site_js,
+        )
+        self.assertIn('hour: "numeric"', site_js)
+        self.assertIn('minute: "numeric"', site_js)
+        self.assertNotIn("map.second", site_js)
+        self.assertNotIn("getMinutes(", site_js)
+        self.assertNotIn("getSeconds(", site_js)
+        self.assertNotIn("* 3600", site_js)
+
+    def test_watchdog_curl_failure_is_treated_as_down(self):
+        self.assertIn(
+            'code=$(curl -s -o /tmp/p.html -w "%{http_code}" -L "$SITE" || echo 000)',
+            WATCHDOG,
+        )
+        self.assertIn("Website DOWN or broken (HTTP $code)", WATCHDOG)
+        self.assertIn(
+            'alerts="${alerts}- 🔴 Website is down or not rendering (HTTP $code).\\n"',
+            WATCHDOG,
+        )
+        self.assertNotIn("|| echo 200", WATCHDOG)
+        self.assertNotIn('[ "$code" != "000" ]', WATCHDOG)
+        self.assertNotIn('[ -n "$code" ]', WATCHDOG)
+
+    def test_watchdog_alerts_only_append_on_failing_checks(self):
+        self.assertEqual(WATCHDOG.count("alerts="), 6)
+        self.assertIn('alerts=""', WATCHDOG)
+        appends = re.findall(r'alerts="\$\{alerts\}[^"]*"', WATCHDOG)
+        self.assertEqual(
+            appends,
+            [
+                'alerts="${alerts}- 🔴 Website is down or not rendering (HTTP $code).\\n"',
+                'alerts="${alerts}- 🔴 Visit-only safety wording is missing or a transactional claim is present.\\n"',
+                'alerts="${alerts}- 🔴 Visit-only safety statement is missing.\\n"',
+                'alerts="${alerts}- 🔴 Third-party analytics or preview instrumentation detected.\\n"',
+                'alerts="${alerts}- 🔴 Visit-only page contains a third-party order destination. Confirm before publishing.\\n"',
+            ],
+        )
+        joined = "\n".join(appends)
+        for banned in ("$DOMAIN", "menu.html", "DNS", "Pages"):
+            self.assertNotIn(banned, joined, banned)
+
+    def test_watchdog_note_only_writes_step_summary(self):
+        self.assertIn(
+            'note() { echo "- $1" >> "$GITHUB_STEP_SUMMARY"; }',
+            WATCHDOG,
+        )
+        self.assertEqual(WATCHDOG.count("GITHUB_STEP_SUMMARY"), 2)
+        self.assertNotIn("curl -X POST", WATCHDOG)
+        self.assertNotIn("hooks.slack.com", WATCHDOG)
+        self.assertNotIn("discord.com", WATCHDOG)
+        self.assertNotIn("mailx", WATCHDOG)
+        self.assertNotIn("sendmail", WATCHDOG)
+        self.assertNotIn("ntfy", WATCHDOG)
+
 
 if __name__ == "__main__":
     unittest.main()

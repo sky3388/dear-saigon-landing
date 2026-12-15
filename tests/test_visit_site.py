@@ -720,6 +720,47 @@ class VisitOnlySiteTests(unittest.TestCase):
             self.assertNotIn(banned, blob, banned)
         self.assertNotIn("if (!items.length) html +=", MENU_JS)
 
+    def test_menu_blank_search_matches_all_items(self):
+        self.assertIn("if (!state.q) return true;", MENU_JS)
+        self.assertIn(
+            'var hay = (item.code + " " + item.name + " " + (item.note || "")).toLowerCase();',
+            MENU_JS,
+        )
+        self.assertIn("var items = cat.items.filter(matches);", MENU_JS)
+        self.assertNotIn("if (!state.q) return false;", MENU_JS)
+        self.assertNotIn("hay.indexOf(state.q) === 0", MENU_JS)
+        self.assertNotIn("new RegExp(state.q)", MENU_JS)
+        self.assertNotIn("item.photo", MENU_JS.split("function card", 1)[0])
+
+    def test_menu_photo_markup_escapes_src_and_alt(self):
+        self.assertIn(
+            '\'<div class="dish-photo"><img src="\' + esc(item.photo) + \'" alt="\' + esc(item.name) + \'" loading="lazy" width="1200" height="900" /></div>\'',
+            MENU_JS,
+        )
+        self.assertIn("esc(item.photo)", MENU_JS)
+        self.assertIn("esc(item.name)", MENU_JS)
+        self.assertNotIn("item.photo + '\"'", MENU_JS)
+        self.assertNotIn("javascript:", MENU_JS)
+        self.assertNotIn("srcset=", MENU_JS)
+        self.assertNotIn("item.href", MENU_JS)
+
+    def test_menu_page_states_it_does_not_take_payments(self):
+        self.assertIn("This page does not take payments.", MENU)
+        self.assertIn(
+            "Call to order; staff confirm availability and the final total.",
+            MENU,
+        )
+        blob = MENU.lower()
+        for banned in (
+            "stripe",
+            "checkout",
+            "add to cart",
+            "pay now",
+            "order online",
+            "clover.com",
+        ):
+            self.assertNotIn(banned, blob, banned)
+
 
 if __name__ == "__main__":
     unittest.main()
