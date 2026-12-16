@@ -761,6 +761,58 @@ class VisitOnlySiteTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, blob, banned)
 
+    def test_menu_esc_is_null_safe_and_covers_html_chars(self):
+        self.assertIn(
+            'return String(s || "").replace(/[&<>"\']/g, function (c) {',
+            MENU_JS,
+        )
+        self.assertIn("function esc(s)", MENU_JS)
+        self.assertNotIn("String(s).replace", MENU_JS)
+        self.assertNotIn(".replace(/</g", MENU_JS)
+        self.assertNotIn("innerHTML = s", MENU_JS)
+        self.assertNotIn("unescape(", MENU_JS)
+
+    def test_menu_missing_photo_is_aria_hidden_placeholder(self):
+        self.assertIn(
+            '\'<div class="dish-photo no-photo" aria-hidden="true"><span>\' + esc(item.code) + "</span></div>";',
+            MENU_JS,
+        )
+        self.assertIn("item.photo", MENU_JS.split("function card", 1)[1])
+        self.assertNotIn('<img src=""', MENU_JS)
+        self.assertNotIn("item.photo || \"javascript:", MENU_JS)
+        self.assertNotIn("backgroundImage", MENU_JS)
+        self.assertNotIn("item.src", MENU_JS)
+
+    def test_menu_dish_article_id_is_escaped_lowercase_code(self):
+        self.assertIn(
+            '\'<article class="dish" id="\' + esc(item.code.toLowerCase()) + \'">\'',
+            MENU_JS,
+        )
+        self.assertIn("esc(item.code.toLowerCase())", MENU_JS)
+        self.assertNotIn("id=\"' + item.code", MENU_JS)
+        self.assertNotIn("id=\"' + item.name", MENU_JS)
+        self.assertNotIn("id=\"' + hash", MENU_JS)
+        self.assertNotIn("item.id", MENU_JS)
+
+    def test_menu_chip_click_ignores_non_category_targets(self):
+        self.assertIn('var btn = e.target.closest("[data-cat]");', MENU_JS)
+        self.assertIn("if (!btn) return;", MENU_JS)
+        self.assertIn('state.cat = btn.getAttribute("data-cat");', MENU_JS)
+        self.assertNotIn("state.cat = e.target", MENU_JS)
+        self.assertNotIn("state.cat = e.currentTarget", MENU_JS)
+        self.assertNotIn("state.cat = null", MENU_JS)
+
+    def test_menu_category_filter_skips_unselected_sections(self):
+        self.assertIn(
+            'if (state.cat !== "all" && state.cat !== cat.id) return;',
+            MENU_JS,
+        )
+        self.assertIn("var items = cat.items.filter(matches);", MENU_JS)
+        self.assertIn("shown += items.length;", MENU_JS)
+        self.assertNotIn("state.cat !== cat.label", MENU_JS)
+        self.assertNotIn("cats.filter", MENU_JS)
+        self.assertNotIn("shown += cat.items.length", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1960,6 +1960,87 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("sendmail", WATCHDOG)
         self.assertNotIn("ntfy", WATCHDOG)
 
+    def test_hours_status_text_writes_only_when_node_exists(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("var t = el.querySelector(\".status-text\");", site_js)
+        self.assertIn("if (t) t.textContent = s.text;", site_js)
+        self.assertNotIn("t.innerHTML = s.text", site_js)
+        self.assertNotIn("el.textContent = s.text", site_js)
+        self.assertNotIn("el.innerHTML = s.text", site_js)
+        self.assertNotIn("t.innerText = s.text", site_js)
+
+    def test_hours_open_status_requires_a_todays_window(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "if (today && now.minutes >= today[0] * 60 && now.minutes < today[1] * 60)",
+            site_js,
+        )
+        self.assertNotIn(
+            "if (now.minutes >= today[0] * 60 && now.minutes < today[1] * 60)",
+            site_js,
+        )
+        self.assertNotIn("today || [11, 21]", site_js)
+        self.assertNotIn("today[0] || 11", site_js)
+        self.assertNotIn("HOURS[now.day] || HOURS[0]", site_js)
+
+    def test_hours_render_runs_immediately_before_poll(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(site_js.count("render();"), 1)
+        self.assertIn("render();\n  setInterval(render, 60000);", site_js)
+        self.assertNotIn("setInterval(render, 60000);\n  render();", site_js)
+        self.assertNotIn("setTimeout(render", site_js)
+        self.assertNotIn("requestIdleCallback", site_js)
+
+    def test_reveal_skips_non_intersecting_entries(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("if (!entry.isIntersecting) return;", site_js)
+        self.assertIn("var el = entry.target;", site_js)
+        self.assertIn("io.unobserve(el);", site_js)
+        self.assertNotIn("entry.intersectionRatio > 0", site_js)
+        self.assertNotIn("io.disconnect()", site_js)
+        self.assertNotIn("el.remove()", site_js)
+
+    def test_hours_clock_maps_en_us_format_parts(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn('new Intl.DateTimeFormat("en-US"', site_js)
+        self.assertIn(
+            "parts.forEach(function (p) { map[p.type] = p.value; });",
+            site_js,
+        )
+        self.assertIn("day: wdMap[map.weekday]", site_js)
+        self.assertNotIn('DateTimeFormat("en-CA"', site_js)
+        self.assertNotIn("format(new Date())", site_js)
+        self.assertNotIn("toLocaleDateString", site_js)
+        self.assertNotIn("map[p.value]", site_js)
+
+    def test_watchdog_visit_only_check_is_if_elif_else(self):
+        self.assertIn(
+            'if grep -Eqi "Checkout|Pay Now|ready in ~20 min|no app fees" /tmp/p.html; then',
+            WATCHDOG,
+        )
+        self.assertIn(
+            'elif grep -q "Online ordering is not enabled on this page." /tmp/p.html; then',
+            WATCHDOG,
+        )
+        txn = WATCHDOG.index(
+            'if grep -Eqi "Checkout|Pay Now|ready in ~20 min|no app fees" /tmp/p.html; then'
+        )
+        safety = WATCHDOG.index(
+            'elif grep -q "Online ordering is not enabled on this page." /tmp/p.html; then'
+        )
+        missing = WATCHDOG.index("Visit-only safety statement is missing.")
+        self.assertLess(txn, safety)
+        self.assertLess(safety, missing)
+        self.assertEqual(
+            re.findall(
+                r'^\s*if grep -q "Online ordering is not enabled on this page\."',
+                WATCHDOG,
+                re.M,
+            ),
+            [],
+        )
+        self.assertNotIn('grep -Eqi "order online"', WATCHDOG)
+
 
 if __name__ == "__main__":
     unittest.main()
