@@ -813,6 +813,74 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("cats.filter", MENU_JS)
         self.assertNotIn("shown += cat.items.length", MENU_JS)
 
+    def test_menu_note_is_escaped_and_omitted_when_absent(self):
+        self.assertIn(
+            'var note = item.note ? \'<p class="dish-note">\' + esc(item.note) + "</p>" : "";',
+            MENU_JS,
+        )
+        self.assertIn("esc(item.note)", MENU_JS)
+        self.assertNotIn("innerHTML = item.note", MENU_JS)
+        self.assertNotIn("dish-note\">' + item.note", MENU_JS)
+        self.assertNotIn("note || item.description", MENU_JS)
+        self.assertNotIn("item.note.innerHTML", MENU_JS)
+
+    def test_menu_section_heading_uses_escaped_label_and_filtered_count(self):
+        self.assertIn(
+            'html += "<h2>" + esc(cat.label) + " <span>" + items.length + "</span></h2>";',
+            MENU_JS,
+        )
+        self.assertIn(
+            'html += \'<section class="menu-section" id="\' + esc(cat.id) + \'">\';',
+            MENU_JS,
+        )
+        self.assertNotIn("cat.items.length", MENU_JS)
+        self.assertNotIn("esc(cat.items", MENU_JS)
+        self.assertNotIn('cat.label + "</h2>"', MENU_JS)
+        self.assertNotIn("id=\"' + cat.id", MENU_JS)
+
+    def test_menu_control_listeners_are_null_safe(self):
+        self.assertEqual(MENU_JS.count("if (chips) {"), 2)
+        self.assertEqual(MENU_JS.count("if (search) {"), 1)
+        self.assertEqual(MENU_JS.count("if (veg) {"), 1)
+        self.assertNotIn(
+            "chips.addEventListener",
+            MENU_JS.split("if (chips) {", 1)[0],
+        )
+        self.assertNotIn(
+            "search.addEventListener",
+            MENU_JS.split("if (search) {", 1)[0],
+        )
+        self.assertNotIn(
+            "veg.addEventListener",
+            MENU_JS.split("if (veg) {", 1)[0],
+        )
+
+    def test_menu_hash_chip_state_uses_data_cat_equality(self):
+        self.assertIn(
+            'var on = el.getAttribute("data-cat") === hash;',
+            MENU_JS,
+        )
+        self.assertIn(
+            'el.setAttribute("aria-pressed", on ? "true" : "false")',
+            MENU_JS,
+        )
+        self.assertIn('el.classList.toggle("is-on", on)', MENU_JS)
+        self.assertNotIn("el.textContent === hash", MENU_JS)
+        self.assertNotIn("el.innerText === hash", MENU_JS)
+        self.assertNotIn("el.id === hash", MENU_JS)
+        self.assertNotIn("el.innerHTML === hash", MENU_JS)
+
+    def test_menu_empty_hash_does_not_select_a_category(self):
+        self.assertIn(
+            "if (hash && cats.some(function (c) { return c.id === hash; })) {",
+            MENU_JS,
+        )
+        self.assertEqual(MENU_JS.count("state.cat = hash;"), 1)
+        self.assertNotIn("if (cats.some", MENU_JS)
+        self.assertNotIn('state.cat = hash || "all"', MENU_JS)
+        self.assertNotIn("state.cat = hash ||", MENU_JS)
+        self.assertNotIn("state.cat = location.hash", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

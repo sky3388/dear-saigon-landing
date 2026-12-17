@@ -2041,6 +2041,94 @@ class SafeFoundationTests(unittest.TestCase):
         )
         self.assertNotIn('grep -Eqi "order online"', WATCHDOG)
 
+    def test_reveal_stagger_uses_parent_index_and_capped_step(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            "var group = el.parentElement ? Array.prototype.indexOf.call(el.parentElement.children, el) : 0;",
+            site_js,
+        )
+        self.assertIn(
+            'el.style.transitionDelay = Math.min(group, 6) * 70 + "ms";',
+            site_js,
+        )
+        self.assertNotIn("el.parentElement.children.length", site_js)
+        self.assertNotIn("* 1000", site_js)
+        self.assertNotIn("Math.min(group, 12)", site_js)
+        self.assertNotIn("transitionDelay = group", site_js)
+
+    def test_reveal_observer_root_margin_does_not_prefetch(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            '{ threshold: 0.14, rootMargin: "0px 0px -8% 0px" }',
+            site_js,
+        )
+        self.assertIn(
+            "els.forEach(function (e) { io.observe(e); });",
+            site_js,
+        )
+        self.assertNotIn('rootMargin: "1000px"', site_js)
+        self.assertNotIn('rootMargin: "200%"', site_js)
+        self.assertNotIn("root: document", site_js)
+        self.assertNotIn("io.observe(document.body)", site_js)
+
+    def test_hours_next_opening_uses_open_hour_not_close(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        next_opening = site_js.split("function nextOpening", 1)[1].split(
+            "function computeStatus", 1
+        )[0]
+        self.assertIn('return label + " " + fmtTime(HOURS[d][0]);', next_opening)
+        self.assertIn('return "today " + fmtTime(today[0]);', next_opening)
+        self.assertNotIn("fmtTime(HOURS[d][1])", next_opening)
+        self.assertNotIn("fmtTime(today[1])", next_opening)
+        self.assertNotIn("HOURS[d][1]", next_opening)
+
+    def test_hours_open_flag_is_boolean(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(site_js.count("{ open: true,"), 2)
+        self.assertEqual(site_js.count("{ open: false,"), 1)
+        self.assertIn(
+            'el.classList.add(s.open ? "is-open" : "is-closed")',
+            site_js,
+        )
+        self.assertNotIn('open: "true"', site_js)
+        self.assertNotIn("open: 1", site_js)
+        self.assertNotIn("open: true, text: \"Closed", site_js)
+
+    def test_watchdog_analytics_check_is_if_else(self):
+        self.assertIn(
+            'if grep -Eqi "posthog|google-analytics|assets.emergent.sh|session.?record" /tmp/p.html; then',
+            WATCHDOG,
+        )
+        self.assertIn(
+            'note "✅ No blocked analytics or preview instrumentation detected."',
+            WATCHDOG,
+        )
+        analytics_block = WATCHDOG.split(
+            "# 4) Block known third-party instrumentation from silently returning.",
+            1,
+        )[1].split("# 5)", 1)[0]
+        before_else, after_else = analytics_block.split("else", 1)
+        self.assertIn("alerts=", before_else)
+        self.assertNotIn("alerts=", after_else)
+        self.assertNotIn('grep -Eqi "analytics"', WATCHDOG)
+
+    def test_watchdog_reuses_open_issue_before_create(self):
+        self.assertIn('if [ -n "$existing" ]; then', WATCHDOG)
+        existing = WATCHDOG.index('if [ -n "$existing" ]; then')
+        comment = WATCHDOG.index(
+            'gh issue comment "$existing" --repo "$GITHUB_REPOSITORY"'
+        )
+        create = WATCHDOG.index(
+            'gh issue create --repo "$GITHUB_REPOSITORY" --title "$title"'
+        )
+        self.assertLess(existing, comment)
+        self.assertLess(comment, create)
+        self.assertIn(
+            'else\n              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" || true',
+            WATCHDOG,
+        )
+        self.assertNotIn("gh issue create --repo", WATCHDOG.split('if [ -n "$existing" ]', 1)[0])
+
 
 if __name__ == "__main__":
     unittest.main()
