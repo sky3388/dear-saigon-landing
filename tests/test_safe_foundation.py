@@ -2129,6 +2129,93 @@ class SafeFoundationTests(unittest.TestCase):
         )
         self.assertNotIn("gh issue create --repo", WATCHDOG.split('if [ -n "$existing" ]', 1)[0])
 
+    def test_site_runtime_is_three_isolated_iifes(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        hours, reveal, nav = blocks
+        self.assertIn("var HOURS = {", hours)
+        self.assertIn("function computeStatus()", hours)
+        self.assertNotIn("IntersectionObserver", hours)
+        self.assertNotIn("nav-toggle", hours)
+        self.assertIn("new IntersectionObserver", reveal)
+        self.assertIn('querySelectorAll(".reveal")', reveal)
+        self.assertNotIn("HOURS", reveal)
+        self.assertNotIn("nav-toggle", reveal)
+        self.assertIn('document.querySelector(".nav-toggle")', nav)
+        self.assertIn('bar.classList.toggle("is-open")', nav)
+        self.assertNotIn("HOURS", nav)
+        self.assertNotIn("IntersectionObserver", nav)
+        self.assertNotIn("data-hours-pill", nav)
+
+    def test_weekday_map_has_no_sunday_fallback(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("day: wdMap[map.weekday],", site_js)
+        self.assertNotIn("wdMap[map.weekday] || 0", site_js)
+        self.assertNotIn("wdMap[map.weekday] || 1", site_js)
+        self.assertNotIn("map.weekday || \"Sun\"", site_js)
+        self.assertNotIn("wdMap[map.weekday] ?? 0", site_js)
+        self.assertNotIn("HOURS[now.day] || HOURS[0]", site_js)
+
+    def test_nav_expanded_state_uses_toggle_return_value(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'var open = bar.classList.toggle("is-open");\n'
+            '    btn.setAttribute("aria-expanded", open ? "true" : "false");',
+            site_js,
+        )
+        self.assertNotIn('bar.classList.contains("is-open")', site_js)
+        self.assertNotIn('getAttribute("aria-expanded")', site_js)
+        self.assertNotIn('aria-expanded", "true"', site_js)
+        self.assertNotIn("preventDefault(", site_js)
+
+    def test_watchdog_issue_writes_are_gated_on_alerts(self):
+        before, after = WATCHDOG.split('if [ -n "$alerts" ]; then', 1)
+        self.assertNotIn("gh issue", before)
+        self.assertIn("gh issue comment", after)
+        self.assertIn("gh issue create", after)
+        self.assertEqual(WATCHDOG.count('if [ -n "$alerts" ]; then'), 1)
+        self.assertNotIn('if [ -z "$alerts" ]', WATCHDOG)
+        self.assertNotIn("gh issue create", before)
+
+    def test_watchdog_issue_list_jq_selects_first_number_or_empty(self):
+        self.assertIn(
+            'existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title $title" --json number --jq \'.[0].number\' 2>/dev/null || echo "")',
+            WATCHDOG,
+        )
+        self.assertIn("--jq '.[0].number'", WATCHDOG)
+        self.assertIn('2>/dev/null || echo ""', WATCHDOG)
+        list_line = [
+            line
+            for line in WATCHDOG.splitlines()
+            if "gh issue list" in line
+        ]
+        self.assertEqual(len(list_line), 1)
+        self.assertIn('|| echo ""', list_line[0])
+        self.assertNotIn("|| echo 0", list_line[0])
+        self.assertNotIn("|| echo 1", list_line[0])
+        self.assertNotIn("--jq '.[].number'", WATCHDOG)
+        self.assertNotIn("--jq '.[-1].number'", WATCHDOG)
+
+    def test_watchdog_order_destination_check_is_if_else(self):
+        self.assertIn(
+            "if grep -Eiq 'stripe|clover\\.com|doordash|ubereats|skipthedishes' /tmp/p.html; then",
+            WATCHDOG,
+        )
+        order_block = WATCHDOG.split(
+            "# 5) Flag accidental third-party order destinations.",
+            1,
+        )[1].split("# 6)", 1)[0]
+        before_else, after_else = order_block.split("else", 1)
+        self.assertIn("alerts=", before_else)
+        self.assertNotIn("alerts=", after_else)
+        self.assertIn(
+            'note "✅ No third-party order destinations detected (visit-only)."',
+            after_else,
+        )
+        self.assertNotIn('grep -Eiq "order"', WATCHDOG)
+        self.assertNotIn("doordash.com", order_block)
+
 
 if __name__ == "__main__":
     unittest.main()

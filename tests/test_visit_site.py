@@ -881,6 +881,80 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("state.cat = hash ||", MENU_JS)
         self.assertNotIn("state.cat = location.hash", MENU_JS)
 
+    def test_menu_dish_code_and_name_are_escaped_in_card_body(self):
+        self.assertIn(
+            '\'<span class="dish-code">\' + esc(item.code) + "</span>"',
+            MENU_JS,
+        )
+        self.assertIn(
+            '"<h3 class=\\"dish-name\\">" + esc(item.name) + "</h3>"',
+            MENU_JS,
+        )
+        card = MENU_JS.split("function card", 1)[1].split("function render", 1)[0]
+        self.assertIn("esc(item.code)", card)
+        self.assertIn("esc(item.name)", card)
+        self.assertNotIn("item.code + \"</span>\"", card)
+        self.assertNotIn("item.name + \"</h3>\"", card)
+        self.assertNotIn("innerHTML = item.name", MENU_JS)
+        self.assertNotIn("innerHTML = item.code", MENU_JS)
+
+    def test_menu_cards_are_mapped_from_filtered_items(self):
+        self.assertIn("var items = cat.items.filter(matches);", MENU_JS)
+        self.assertIn('html += items.map(card).join("");', MENU_JS)
+        self.assertNotIn("cat.items.map(card)", MENU_JS)
+        self.assertNotIn("cats.map(card)", MENU_JS)
+        self.assertNotIn("html += card(", MENU_JS)
+        self.assertNotIn("innerHTML +=", MENU_JS)
+
+    def test_menu_render_runs_after_controls_and_once_at_boot(self):
+        self.assertEqual(MENU_JS.count("render();"), 4)
+        self.assertIn(
+            'chips.addEventListener("click", function (e) {',
+            MENU_JS,
+        )
+        chip = MENU_JS.split('chips.addEventListener("click"', 1)[1].split(
+            "var search", 1
+        )[0]
+        self.assertIn("render();", chip)
+        search = MENU_JS.split('search.addEventListener("input"', 1)[1].split(
+            "var veg", 1
+        )[0]
+        self.assertIn("render();", search)
+        veg = MENU_JS.split('veg.addEventListener("click"', 1)[1].split(
+            "var hash", 1
+        )[0]
+        self.assertIn("render();", veg)
+        after_hash = MENU_JS.split("var hash =", 1)[1]
+        self.assertIn("state.cat = hash;", after_hash)
+        self.assertLess(after_hash.index("state.cat = hash;"), after_hash.index("render();"))
+        self.assertEqual(after_hash.count("render();"), 1)
+        self.assertTrue(after_hash.strip().endswith("render();\n})();"))
+
+    def test_menu_empty_state_replaces_markup_not_appends(self):
+        self.assertIn("if (!shown) {", MENU_JS)
+        self.assertIn(
+            'html = \'<p class="menu-empty">No dishes match that search. Try another word, or call us and we will help you choose.</p>\';',
+            MENU_JS,
+        )
+        empty = MENU_JS.split("if (!shown) {", 1)[1].split("root.innerHTML", 1)[0]
+        self.assertIn("html =", empty)
+        self.assertNotIn("html +=", empty)
+        self.assertNotIn("root.innerHTML +=", MENU_JS)
+        self.assertNotIn("insertAdjacentHTML", MENU_JS)
+
+    def test_menu_search_match_is_case_insensitive_substring(self):
+        self.assertIn(
+            'var hay = (item.code + " " + item.name + " " + (item.note || "")).toLowerCase();',
+            MENU_JS,
+        )
+        self.assertIn("return hay.indexOf(state.q) !== -1;", MENU_JS)
+        self.assertIn("state.q = search.value.trim().toLowerCase();", MENU_JS)
+        self.assertNotIn("hay.indexOf(state.q) === 0", MENU_JS)
+        self.assertNotIn("new RegExp(state.q)", MENU_JS)
+        self.assertNotIn("hay === state.q", MENU_JS)
+        self.assertNotIn("hay.startsWith(state.q)", MENU_JS)
+        self.assertNotIn("decodeURIComponent(state.q)", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
