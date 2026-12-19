@@ -955,6 +955,73 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("hay.startsWith(state.q)", MENU_JS)
         self.assertNotIn("decodeURIComponent(state.q)", MENU_JS)
 
+    def test_menu_matches_applies_veg_before_search(self):
+        matches = MENU_JS.split("function matches", 1)[1].split("function card", 1)[0]
+        veg = matches.index(
+            'if (state.veg && item.tags.indexOf("veg") === -1) return false;'
+        )
+        blank = matches.index("if (!state.q) return true;")
+        hay = matches.index("var hay =")
+        self.assertLess(veg, blank)
+        self.assertLess(blank, hay)
+        self.assertNotIn("if (!state.q) return false;", matches)
+        self.assertNotIn("item.photo", matches)
+        self.assertNotIn("item.href", matches)
+        self.assertNotIn("item.price", matches)
+
+    def test_menu_search_hay_omits_photo_and_undefined_notes(self):
+        hay = (
+            'var hay = (item.code + " " + item.name + " " + (item.note || "")).toLowerCase();'
+        )
+        self.assertIn(hay, MENU_JS)
+        hay_line = [
+            line.strip() for line in MENU_JS.splitlines() if "var hay =" in line
+        ]
+        self.assertEqual(hay_line, [hay])
+        self.assertNotIn("item.photo", hay_line[0])
+        self.assertNotIn("item.tags", hay_line[0])
+        self.assertNotIn("String(item.note)", MENU_JS)
+        self.assertNotIn("item.note.toLowerCase()", MENU_JS)
+        self.assertNotIn("JSON.stringify(item)", MENU_JS)
+
+    def test_menu_esc_entity_map_covers_quote_and_amp(self):
+        self.assertIn(
+            'return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\'": "&#39;" })[c];',
+            MENU_JS,
+        )
+        esc = MENU_JS.split("function esc(s)", 1)[1].split("function matches", 1)[0]
+        self.assertIn('"&amp;"', esc)
+        self.assertIn('"&lt;"', esc)
+        self.assertIn('"&gt;"', esc)
+        self.assertIn('"&quot;"', esc)
+        self.assertIn('"&#39;"', esc)
+        self.assertNotIn("&apos;", MENU_JS)
+        self.assertNotIn("encodeURIComponent(s)", MENU_JS)
+        self.assertNotIn("he.encode", MENU_JS)
+
+    def test_menu_boot_returns_before_listeners(self):
+        prologue, rest = MENU_JS.split(
+            "if (!root || !window.DEAR_SAIGON_MENU) return;", 1
+        )
+        self.assertNotIn("addEventListener", prologue)
+        self.assertNotIn("innerHTML", prologue)
+        self.assertNotIn("render();", prologue)
+        self.assertIn("addEventListener", rest)
+        self.assertIn("root.innerHTML = html;", rest)
+        self.assertIn("render();", rest)
+        self.assertNotIn("window.DEAR_SAIGON_MENU =", MENU_JS)
+
+    def test_menu_runtime_is_a_single_iife_without_hours_or_network(self):
+        self.assertTrue(MENU_JS.lstrip().startswith("(function () {"))
+        self.assertTrue(MENU_JS.rstrip().endswith("})();"))
+        self.assertEqual(MENU_JS.count("(function () {"), 1)
+        self.assertNotIn("var HOURS", MENU_JS)
+        self.assertNotIn("IntersectionObserver", MENU_JS)
+        self.assertNotIn("fetch(", MENU_JS)
+        self.assertNotIn("XMLHttpRequest", MENU_JS)
+        self.assertNotIn("WebSocket", MENU_JS)
+        self.assertNotIn("importScripts", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

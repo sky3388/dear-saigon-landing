@@ -2216,6 +2216,100 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn('grep -Eiq "order"', WATCHDOG)
         self.assertNotIn("doordash.com", order_block)
 
+    def test_hours_open_returns_do_not_use_next_opening(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        compute = site_js.split("function computeStatus()", 1)[1].split(
+            "function render()", 1
+        )[0]
+        open_branch, closed_branch = compute.split("return { open: false", 1)
+        self.assertIn("open: true", open_branch)
+        self.assertNotIn("nextOpening", open_branch)
+        self.assertNotIn("Closed", open_branch)
+        self.assertIn("nextOpening(now)", closed_branch)
+        self.assertIn(
+            'text: "Closed — opens " + nextOpening(now)',
+            compute,
+        )
+        self.assertNotIn("Open now", closed_branch)
+
+    def test_hours_status_class_follows_open_boolean(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        render = site_js.split("function render()", 1)[1].split(
+            "setInterval(render, 60000)", 1
+        )[0]
+        self.assertIn(
+            'el.classList.add(s.open ? "is-open" : "is-closed")',
+            render,
+        )
+        self.assertIn(
+            'el.classList.remove("is-open", "is-closed")',
+            render,
+        )
+        self.assertLess(
+            render.index('el.classList.remove("is-open", "is-closed")'),
+            render.index('el.classList.add(s.open ? "is-open" : "is-closed")'),
+        )
+        self.assertNotIn("s.text.indexOf", site_js)
+        self.assertNotIn("s.text.includes", site_js)
+        self.assertNotIn("el.className =", site_js)
+        self.assertNotIn('classList.add("is-open", "is-closed")', site_js)
+
+    def test_nav_listener_is_registered_after_missing_toggle_guard(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        nav = site_js.rsplit("(function () {", 1)[1]
+        self.assertIn("if (!bar || !btn) return;", nav)
+        self.assertIn('btn.addEventListener("click"', nav)
+        self.assertLess(
+            nav.index("if (!bar || !btn) return;"),
+            nav.index('btn.addEventListener("click"'),
+        )
+        self.assertNotIn("document.addEventListener", site_js)
+        self.assertNotIn("bar.addEventListener", site_js)
+        self.assertNotIn("window.addEventListener", site_js)
+        self.assertNotIn("document.body.addEventListener", site_js)
+
+    def test_watchdog_up_check_is_if_else(self):
+        self.assertIn(
+            'if [ "$code" = "200" ] && grep -q "DEAR SAIGON" /tmp/p.html; then',
+            WATCHDOG,
+        )
+        up_block = WATCHDOG.split("# 1) Website up?", 1)[1].split("# 2)", 1)[0]
+        before_else, after_else = up_block.split("else", 1)
+        self.assertNotIn("alerts=", before_else)
+        self.assertIn("alerts=", after_else)
+        self.assertIn('note "✅ Website up (HTTP $code)"', before_else)
+        self.assertIn("Website DOWN or broken", after_else)
+        self.assertNotIn('grep -q "dear saigon"', WATCHDOG)
+
+    def test_watchdog_greps_only_saved_homepage_html(self):
+        greps = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bgrep\b", line)
+        ]
+        self.assertEqual(len(greps), 6)
+        for line in greps:
+            self.assertIn("/tmp/p.html", line)
+            self.assertNotIn("$SITE", line)
+            self.assertNotIn("$DOMAIN", line)
+            self.assertNotRegex(line, r"grep\b[^;\n]*\smenu\.html\s*$")
+        after_curl = WATCHDOG.split(
+            'code=$(curl -s -o /tmp/p.html -w "%{http_code}" -L "$SITE" || echo 000)',
+            1,
+        )[1]
+        self.assertNotIn("curl", after_curl)
+        self.assertNotIn("wget", after_curl)
+
+    def test_watchdog_issue_list_does_not_request_bodies(self):
+        list_line = [
+            line for line in WATCHDOG.splitlines() if "gh issue list" in line
+        ]
+        self.assertEqual(len(list_line), 1)
+        self.assertIn("--json number", list_line[0])
+        self.assertNotIn("--json body", WATCHDOG)
+        self.assertNotIn("--json title", WATCHDOG)
+        self.assertNotIn(".[0].body", WATCHDOG)
+        self.assertNotIn("cat /tmp/p.html", WATCHDOG)
+        self.assertNotIn("$(< /tmp/p.html)", WATCHDOG)
+
 
 if __name__ == "__main__":
     unittest.main()
