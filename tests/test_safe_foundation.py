@@ -2310,6 +2310,130 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("cat /tmp/p.html", WATCHDOG)
         self.assertNotIn("$(< /tmp/p.html)", WATCHDOG)
 
+    def test_reveal_fail_open_returns_before_observer(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        reveal = blocks[1]
+        before_observer, after_observer = reveal.split("new IntersectionObserver", 1)
+        self.assertIn('e.classList.add("in");', before_observer)
+        self.assertIn("return;", before_observer)
+        self.assertEqual(before_observer.count("return;"), 1)
+        self.assertLess(
+            before_observer.index('e.classList.add("in");'),
+            before_observer.index("return;"),
+        )
+        self.assertNotIn("io.observe", before_observer)
+        self.assertIn("io.observe(e)", after_observer)
+        self.assertNotIn('e.classList.remove("in")', reveal)
+        self.assertNotIn("e.hidden = true", reveal)
+
+    def test_hours_missing_window_cannot_return_open(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        compute = site_js.split("function computeStatus()", 1)[1].split(
+            "function render()", 1
+        )[0]
+        self.assertIn(
+            "if (today && now.minutes >= today[0] * 60 && now.minutes < today[1] * 60)",
+            compute,
+        )
+        after_open = compute.split(
+            'return { open: true, text: "Open now · until " + fmtTime(today[1]) };',
+            1,
+        )[1]
+        self.assertIn(
+            'return { open: false, text: "Closed — opens " + nextOpening(now) };',
+            after_open,
+        )
+        self.assertNotIn("open: true", after_open)
+        self.assertNotIn("today || [", compute)
+        self.assertNotIn("today || HOURS[", compute)
+        self.assertNotIn("HOURS[now.day] || HOURS[", compute)
+
+    def test_hours_does_not_export_runtime_to_window(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertIn("var HOURS = {", site_js)
+        self.assertIn("function computeStatus()", site_js)
+        for banned in (
+            "window.HOURS",
+            "window.computeStatus",
+            "window.render",
+            "window.torontoNow",
+            "window.nextOpening",
+            "globalThis.HOURS",
+            "self.HOURS",
+            "exports.",
+            "module.exports",
+        ):
+            self.assertNotIn(banned, site_js, banned)
+        self.assertNotIn("DEAR_SAIGON_MENU", site_js)
+        self.assertNotIn("menuApp", site_js)
+
+    def test_hours_today_label_requires_a_todays_window(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        next_opening = site_js.split("function nextOpening", 1)[1].split(
+            "function computeStatus", 1
+        )[0]
+        self.assertIn(
+            'if (today && now.minutes < today[0] * 60) return "today " + fmtTime(today[0]);',
+            next_opening,
+        )
+        self.assertNotIn(
+            'if (now.minutes < today[0] * 60) return "today "',
+            next_opening,
+        )
+        self.assertNotIn("today || HOURS[0]", next_opening)
+        self.assertNotIn("today || HOURS[2]", next_opening)
+        self.assertNotIn('return "today " + fmtTime(HOURS[', next_opening)
+        self.assertIn("for (var i = 1; i <= 7; i++) {", next_opening)
+
+    def test_watchdog_issue_body_omits_fetched_html(self):
+        self.assertIn(
+            'body=$(printf "Automated check on %s\\n\\n%b\\nSite: %s" "$(date -u)" "$alerts" "$SITE")',
+            WATCHDOG,
+        )
+        printf_lines = [
+            line for line in WATCHDOG.splitlines() if "body=$(printf" in line
+        ]
+        self.assertEqual(len(printf_lines), 1)
+        self.assertNotIn("/tmp/p.html", printf_lines[0])
+        self.assertNotIn("cat ", printf_lines[0])
+        issue_block = WATCHDOG.split('if [ -n "$alerts" ]; then', 1)[1]
+        self.assertNotIn("/tmp/p.html", issue_block)
+        self.assertNotIn("p.html", issue_block)
+        self.assertNotIn("base64", issue_block)
+        self.assertNotIn("$(< /tmp/", issue_block)
+
+    def test_watchdog_curl_flags_are_read_only_get(self):
+        curl_lines = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bcurl\b", line)
+        ]
+        self.assertEqual(len(curl_lines), 1)
+        curl = curl_lines[0]
+        self.assertIn(
+            'curl -s -o /tmp/p.html -w "%{http_code}" -L "$SITE"',
+            curl,
+        )
+        for banned in (
+            "-X POST",
+            "-X PUT",
+            "-X PATCH",
+            "-X DELETE",
+            "-X GET",
+            "--data",
+            "-d ",
+            "-F ",
+            "--form",
+            "-T ",
+            "--upload",
+            "--data-binary",
+            "--insecure",
+            " -k ",
+            "--proxy",
+        ):
+            self.assertNotIn(banned, curl, banned)
+        self.assertNotIn("curl -k", curl)
+
 
 if __name__ == "__main__":
     unittest.main()

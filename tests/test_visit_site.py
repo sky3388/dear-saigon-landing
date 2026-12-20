@@ -1022,6 +1022,75 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("WebSocket", MENU_JS)
         self.assertNotIn("importScripts", MENU_JS)
 
+    def test_watchdog_dns_python_has_no_process_or_file_io(self):
+        watchdog = (ROOT / ".github" / "workflows" / "watchdog.yml").read_text(
+            encoding="utf-8"
+        )
+        dns_block = watchdog.split("# 2) Observe custom-domain DNS", 1)[1].split(
+            "# 3)", 1
+        )[0]
+        self.assertIn("socket.gethostbyname('$DOMAIN')", dns_block)
+        for banned in (
+            "subprocess",
+            "os.system",
+            "os.popen",
+            "eval(",
+            "exec(",
+            "pathlib",
+            "open(",
+            "urllib",
+            "http.client",
+            "requests",
+            "shutil",
+            "socket.create_connection",
+            "socket.socket",
+        ):
+            self.assertNotIn(banned, dns_block, banned)
+        self.assertNotIn("curl", dns_block)
+        self.assertNotIn("alerts=", dns_block)
+
+    def test_menu_shown_count_starts_at_zero(self):
+        render = MENU_JS.split("function render()", 1)[1].split("var chips", 1)[0]
+        self.assertIn('var html = "";', render)
+        self.assertIn("var shown = 0;", render)
+        self.assertIn("shown += items.length;", render)
+        self.assertIn("if (!shown) {", render)
+        self.assertLess(render.index("var shown = 0;"), render.index("shown += items.length;"))
+        self.assertLess(render.index("shown += items.length;"), render.index("if (!shown) {"))
+        self.assertNotIn("shown += cat.items.length", MENU_JS)
+        self.assertNotIn("var shown = cat.items.length", MENU_JS)
+        self.assertNotIn("var shown = cats.length", MENU_JS)
+
+    def test_menu_cats_is_a_boot_time_snapshot(self):
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+        self.assertIn("var cats = window.DEAR_SAIGON_MENU;", MENU_JS)
+        self.assertEqual(MENU_JS.count("window.DEAR_SAIGON_MENU"), 2)
+        self.assertNotIn("window.DEAR_SAIGON_MENU =", MENU_JS)
+        self.assertNotIn("window.DEAR_SAIGON_MENU.forEach", MENU_JS)
+        render = MENU_JS.split("function render()", 1)[1]
+        self.assertNotIn("window.DEAR_SAIGON_MENU", render)
+        self.assertIn("cats.forEach", render)
+
+    def test_menu_search_trims_before_lowercase(self):
+        self.assertIn("state.q = search.value.trim().toLowerCase();", MENU_JS)
+        self.assertNotIn("search.value.toLowerCase().trim()", MENU_JS)
+        self.assertNotIn("search.value.toLowerCase()", MENU_JS)
+        self.assertIn("if (!state.q) return true;", MENU_JS)
+        self.assertNotIn("encodeURIComponent(search.value)", MENU_JS)
+        self.assertNotIn("decodeURIComponent(search.value)", MENU_JS)
+        self.assertNotIn("search.innerHTML", MENU_JS)
+
+    def test_menu_innerhtml_runs_after_section_loop(self):
+        render = MENU_JS.split("function render()", 1)[1].split("var chips", 1)[0]
+        self.assertIn("cats.forEach", render)
+        self.assertIn("if (!shown) {", render)
+        self.assertIn("root.innerHTML = html;", render)
+        self.assertLess(render.index("cats.forEach"), render.index("if (!shown) {"))
+        self.assertLess(render.index("if (!shown) {"), render.index("root.innerHTML = html;"))
+        self.assertNotIn("root.innerHTML =", render.split("cats.forEach", 1)[0])
+        self.assertEqual(render.count("root.innerHTML"), 1)
+        self.assertNotIn("innerHTML +=", render)
+
 
 if __name__ == "__main__":
     unittest.main()
