@@ -2434,6 +2434,145 @@ class SafeFoundationTests(unittest.TestCase):
             self.assertNotIn(banned, curl, banned)
         self.assertNotIn("curl -k", curl)
 
+    def test_hours_parseint_has_no_numeric_fallback(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        toronto = site_js.split("function torontoNow()", 1)[1].split(
+            "function fmtTime", 1
+        )[0]
+        self.assertIn(
+            "minutes: (parseInt(map.hour, 10) % 24) * 60 + parseInt(map.minute, 10)",
+            toronto,
+        )
+        self.assertIn("parseInt(map.hour, 10)", toronto)
+        self.assertIn("parseInt(map.minute, 10)", toronto)
+        self.assertNotIn("|| 0", toronto)
+        self.assertNotIn("|| 11", toronto)
+        self.assertNotIn("?? 0", toronto)
+        self.assertNotIn('|| "0"', toronto)
+        self.assertNotIn("map.hour ||", toronto)
+        self.assertNotIn("map.minute ||", toronto)
+        self.assertNotIn("Number(map.hour)", toronto)
+
+    def test_hours_soon_fallback_is_after_the_week_loop(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        next_opening = site_js.split("function nextOpening", 1)[1].split(
+            "function computeStatus", 1
+        )[0]
+        before_loop, after_loop = next_opening.split(
+            "for (var i = 1; i <= 7; i++) {", 1
+        )
+        self.assertIn(
+            'if (today && now.minutes < today[0] * 60) return "today " + fmtTime(today[0]);',
+            before_loop,
+        )
+        self.assertNotIn('return "soon";', before_loop)
+        success, after_success = after_loop.split(
+            'return label + " " + fmtTime(HOURS[d][0]);', 1
+        )
+        self.assertIn("if (HOURS[d]) {", success)
+        self.assertNotIn('return "soon";', success)
+        self.assertIn('return "soon";', after_success)
+        self.assertNotIn('return "today"', after_success)
+        self.assertNotIn("DAY_NAMES[0]", after_success)
+        self.assertNotIn("HOURS[0]", after_success)
+        self.assertNotIn("fmtTime(11)", after_success)
+
+    def test_hours_status_text_is_not_a_document_query(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        render = site_js.split("function render()", 1)[1].split(
+            "render();\n  setInterval", 1
+        )[0]
+        self.assertIn('var t = el.querySelector(".status-text");', render)
+        self.assertIn("if (t) t.textContent = s.text;", render)
+        self.assertNotIn('document.querySelector(".status-text")', site_js)
+        self.assertNotIn('document.querySelectorAll(".status-text")', site_js)
+        self.assertNotIn('document.getElementById("status-text")', site_js)
+        self.assertNotIn("getElementsByClassName", site_js)
+        self.assertNotIn("getElementsByTagName", site_js)
+
+    def test_hours_iife_has_no_event_listeners(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        hours = blocks[0]
+        self.assertIn("var HOURS = {", hours)
+        self.assertIn("setInterval(render, 60000)", hours)
+        self.assertIn('querySelectorAll("[data-hours-pill]")', hours)
+        self.assertNotIn("addEventListener", hours)
+        self.assertNotIn("onclick", hours)
+        self.assertNotIn("onload", hours)
+        self.assertNotIn("onerror", hours)
+        self.assertNotIn("attachEvent", hours)
+
+    def test_reveal_adds_in_before_unobserve(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        reveal = blocks[1]
+        before_observer, callback = reveal.split("new IntersectionObserver", 1)
+        self.assertNotIn("unobserve", before_observer)
+        self.assertIn('el.classList.add("in");', callback)
+        self.assertIn("io.unobserve(el);", callback)
+        self.assertLess(
+            callback.index('el.classList.add("in");'),
+            callback.index("io.unobserve(el);"),
+        )
+        self.assertNotIn('el.classList.remove("in")', callback)
+        self.assertNotIn("el.hidden = true", callback)
+
+    def test_watchdog_does_not_execute_fetched_html(self):
+        for banned in (
+            "source /tmp/p.html",
+            ". /tmp/p.html",
+            "bash /tmp/p.html",
+            "sh /tmp/p.html",
+            "python3 /tmp/p.html",
+            "python /tmp/p.html",
+            'eval "$(cat /tmp/p.html)"',
+            "eval $(cat /tmp/p.html)",
+            "chmod +x /tmp/p.html",
+            "curl | sh",
+            "curl | bash",
+            "| bash",
+            "| sh",
+            "| python",
+        ):
+            self.assertNotIn(banned, WATCHDOG, banned)
+        self.assertNotIn("tee /tmp/p.html", WATCHDOG)
+        self.assertNotIn("cp /tmp/p.html", WATCHDOG)
+
+    def test_watchdog_dns_uses_domain_not_site(self):
+        dns_block = WATCHDOG.split("# 2) Observe custom-domain DNS", 1)[1].split(
+            "# 3)", 1
+        )[0]
+        self.assertIn("socket.gethostbyname('$DOMAIN')", dns_block)
+        self.assertIn('DOMAIN="dearsaigonburlington.com"', WATCHDOG)
+        self.assertNotIn("$SITE", dns_block)
+        self.assertNotIn("SITE", dns_block)
+        self.assertNotIn("github.io", dns_block)
+        self.assertNotIn("curl", dns_block)
+        self.assertNotIn("/tmp/p.html", dns_block)
+        self.assertNotIn("alerts=", dns_block)
+
+    def test_watchdog_token_is_not_echoed(self):
+        for banned in (
+            "echo $GH_TOKEN",
+            'echo "$GH_TOKEN"',
+            "printenv GH_TOKEN",
+            "printenv GITHUB_TOKEN",
+            "env | grep",
+            "echo $GITHUB_TOKEN",
+        ):
+            self.assertNotIn(banned, WATCHDOG, banned)
+        summary_writes = [
+            line for line in WATCHDOG.splitlines() if "GITHUB_STEP_SUMMARY" in line
+        ]
+        self.assertGreaterEqual(len(summary_writes), 1)
+        for line in summary_writes:
+            self.assertNotIn("GH_TOKEN", line)
+            self.assertNotIn("github.token", line)
+            self.assertNotIn("/tmp/p.html", line)
+
 
 if __name__ == "__main__":
     unittest.main()

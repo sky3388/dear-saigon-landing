@@ -1091,6 +1091,56 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertEqual(render.count("root.innerHTML"), 1)
         self.assertNotIn("innerHTML +=", render)
 
+    def test_menu_photo_markup_is_exclusive(self):
+        card = MENU_JS.split("function card(item)", 1)[1].split("function render", 1)[0]
+        self.assertIn("var photo = item.photo", card)
+        photo_assign = card.split("var photo =", 1)[1].split("var tags", 1)[0]
+        self.assertIn("?", photo_assign)
+        self.assertIn(":", photo_assign)
+        self.assertLess(photo_assign.index("?"), photo_assign.index(":"))
+        img_branch, placeholder = photo_assign.split(":", 1)
+        self.assertIn("<img", img_branch)
+        self.assertIn("esc(item.photo)", img_branch)
+        self.assertNotIn("no-photo", img_branch)
+        self.assertIn("no-photo", placeholder)
+        self.assertIn("esc(item.code)", placeholder)
+        self.assertNotIn("<img", placeholder)
+        self.assertNotIn("esc(item.photo)", placeholder)
+        self.assertNotIn("photo +=", card)
+        self.assertNotIn("innerHTML +=", card)
+
+    def test_menu_filter_does_not_mutate_category_items(self):
+        render = MENU_JS.split("function render()", 1)[1].split("var chips", 1)[0]
+        self.assertIn("var items = cat.items.filter(matches);", render)
+        self.assertIn("items.map(card)", render)
+        self.assertNotIn("cat.items =", MENU_JS)
+        self.assertNotIn("cat.items.splice", MENU_JS)
+        self.assertNotIn("cat.items.pop", MENU_JS)
+        self.assertNotIn("cat.items.push", MENU_JS)
+        self.assertNotIn("cat.items.length =", MENU_JS)
+        self.assertNotIn(".splice(", MENU_JS)
+        self.assertNotIn("cats.pop", MENU_JS)
+        self.assertNotIn("cats.push", MENU_JS)
+        self.assertNotIn("cats.length =", MENU_JS)
+
+    def test_menu_tag_checks_are_independent(self):
+        card = MENU_JS.split("function card(item)", 1)[1].split("function render", 1)[0]
+        self.assertIn(
+            'if (item.tags.indexOf("veg") !== -1) tags += \'<span class="tag tag-veg">Vegetarian</span>\';',
+            card,
+        )
+        self.assertIn(
+            'if (item.tags.indexOf("spicy") !== -1) tags += \'<span class="tag tag-spicy">Spicy</span>\';',
+            card,
+        )
+        veg = card.index('if (item.tags.indexOf("veg") !== -1)')
+        spicy = card.index('if (item.tags.indexOf("spicy") !== -1)')
+        self.assertLess(veg, spicy)
+        self.assertNotIn("else if (item.tags.indexOf", MENU_JS)
+        self.assertNotIn('indexOf("veg") === 0', MENU_JS)
+        self.assertNotIn('indexOf("spicy") === 0', MENU_JS)
+        self.assertNotIn("tags = item.tags", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
