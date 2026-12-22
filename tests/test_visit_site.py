@@ -1141,6 +1141,67 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn('indexOf("spicy") === 0', MENU_JS)
         self.assertNotIn("tags = item.tags", MENU_JS)
 
+    def test_menu_dom_lookups_are_the_four_control_ids(self):
+        ids = re.findall(r'getElementById\("([^"]+)"\)', MENU_JS)
+        self.assertEqual(ids, ["menuApp", "menuChips", "menuSearch", "vegFilter"])
+        self.assertNotIn("getElementById(hash)", MENU_JS)
+        self.assertNotIn("getElementById(state", MENU_JS)
+        self.assertNotIn('querySelector("#"', MENU_JS)
+        self.assertNotIn("querySelector(hash)", MENU_JS)
+        self.assertNotIn("querySelector(state", MENU_JS)
+        self.assertNotIn("dataset", MENU_JS)
+
+    def test_menu_dish_foot_only_interpolates_tags(self):
+        card = MENU_JS.split("function card(item)", 1)[1].split("function render", 1)[0]
+        self.assertIn('\'<div class="dish-foot">\' + tags + "</div>"', card)
+        self.assertIn('var tags = "";', card)
+        self.assertNotIn("item.tags.join", MENU_JS)
+        self.assertNotIn("JSON.stringify(item.tags)", MENU_JS)
+        self.assertNotIn("esc(item.tags)", MENU_JS)
+        self.assertNotIn("item.tags.map", MENU_JS)
+        self.assertNotIn("innerHTML = tags", MENU_JS)
+        self.assertNotIn("dish-foot\">' + item.", card)
+
+    def test_menu_set_attribute_is_aria_pressed_only(self):
+        attrs = re.findall(r'setAttribute\("([^"]+)"', MENU_JS)
+        self.assertEqual(set(attrs), {"aria-pressed"})
+        self.assertGreaterEqual(len(attrs), 2)
+        for banned in (
+            "onclick",
+            "onerror",
+            "href",
+            "src",
+            "srcdoc",
+            "action",
+            "style",
+        ):
+            self.assertNotIn(f'setAttribute("{banned}"', MENU_JS, banned)
+        self.assertNotIn("setAttribute(hash", MENU_JS)
+        self.assertNotIn("setAttribute(state", MENU_JS)
+
+    def test_menu_section_html_appends_after_empty_skip(self):
+        render = MENU_JS.split("function render()", 1)[1].split("var chips", 1)[0]
+        loop = render.split("cats.forEach", 1)[1]
+        self.assertLess(
+            loop.index('if (state.cat !== "all" && state.cat !== cat.id) return;'),
+            loop.index("var items = cat.items.filter(matches);"),
+        )
+        self.assertLess(
+            loop.index("var items = cat.items.filter(matches);"),
+            loop.index("if (!items.length) return;"),
+        )
+        self.assertLess(
+            loop.index("if (!items.length) return;"),
+            loop.index("shown += items.length;"),
+        )
+        self.assertLess(
+            loop.index("shown += items.length;"),
+            loop.index("html += '<section"),
+        )
+        skipped = loop.split("if (!items.length) return;", 1)[0]
+        self.assertNotIn("html +=", skipped)
+        self.assertNotIn("root.innerHTML", skipped)
+
 
 if __name__ == "__main__":
     unittest.main()

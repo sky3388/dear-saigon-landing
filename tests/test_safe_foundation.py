@@ -2573,6 +2573,128 @@ class SafeFoundationTests(unittest.TestCase):
             self.assertNotIn("github.token", line)
             self.assertNotIn("/tmp/p.html", line)
 
+    def test_hours_clock_return_is_day_and_minutes_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        toronto = site_js.split("function torontoNow()", 1)[1].split(
+            "function fmtTime", 1
+        )[0]
+        self.assertIn(
+            "return {\n"
+            "      day: wdMap[map.weekday],\n"
+            "      minutes: (parseInt(map.hour, 10) % 24) * 60 + parseInt(map.minute, 10)\n"
+            "    };",
+            toronto,
+        )
+        self.assertNotIn("open:", toronto)
+        self.assertNotIn("second:", toronto)
+        self.assertNotIn("ampm:", toronto)
+        self.assertNotIn("getDay(", toronto)
+        self.assertNotIn("map.dayPeriod", toronto)
+        self.assertNotIn("map.literal", toronto)
+
+    def test_hours_compute_status_is_only_called_from_render(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(site_js.count("computeStatus()"), 2)
+        render = site_js.split("function render()", 1)[1].split(
+            "render();\n  setInterval", 1
+        )[0]
+        self.assertIn("var s = computeStatus();", render)
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertIn("function computeStatus()", hours)
+        self.assertNotIn("computeStatus", reveal)
+        self.assertNotIn("computeStatus", nav)
+        self.assertNotIn("torontoNow()", reveal)
+        self.assertNotIn("torontoNow()", nav)
+
+    def test_reveal_fail_open_does_not_delay_or_unobserve(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        reveal = blocks[1]
+        before_observer, callback = reveal.split("new IntersectionObserver", 1)
+        self.assertIn('e.classList.add("in");', before_observer)
+        self.assertIn("return;", before_observer)
+        self.assertNotIn("transitionDelay", before_observer)
+        self.assertNotIn("unobserve", before_observer)
+        self.assertNotIn("observe(", before_observer)
+        self.assertNotIn("disconnect", before_observer)
+        self.assertIn("transitionDelay", callback)
+        self.assertIn("io.unobserve(el);", callback)
+
+    def test_reveal_iife_has_no_listeners_or_timers(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        reveal = blocks[1]
+        self.assertIn("new IntersectionObserver", reveal)
+        self.assertIn('querySelectorAll(".reveal")', reveal)
+        for banned in (
+            "addEventListener",
+            "onclick",
+            "onscroll",
+            "onresize",
+            "setInterval",
+            "setTimeout",
+            "requestAnimationFrame",
+            "fetch(",
+            "innerHTML",
+        ):
+            self.assertNotIn(banned, reveal, banned)
+
+    def test_nav_iife_does_not_poll_or_write_status(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        blocks = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(len(blocks), 3)
+        nav = blocks[2]
+        self.assertIn('bar.classList.toggle("is-open")', nav)
+        self.assertIn('btn.addEventListener("click"', nav)
+        for banned in (
+            "setInterval",
+            "setTimeout",
+            "textContent",
+            "computeStatus",
+            "torontoNow",
+            "data-hours-pill",
+            "status-text",
+            "menuApp",
+            "IntersectionObserver",
+        ):
+            self.assertNotIn(banned, nav, banned)
+
+    def test_watchdog_token_appears_only_in_env(self):
+        self.assertEqual(WATCHDOG.count("GH_TOKEN"), 1)
+        self.assertEqual(WATCHDOG.count("${{ github.token }}"), 1)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", WATCHDOG)
+        run_script = WATCHDOG.split("run: |", 1)[1]
+        self.assertNotIn("GH_TOKEN", run_script)
+        self.assertNotIn("github.token", run_script)
+        self.assertNotIn("Authorization", run_script)
+        self.assertNotIn("--token", run_script)
+
+    def test_watchdog_fetched_html_is_not_persisted_outside_tmp(self):
+        self.assertEqual(WATCHDOG.count("/tmp/p.html"), 7)
+        self.assertIn(
+            'curl -s -o /tmp/p.html -w "%{http_code}" -L "$SITE"',
+            WATCHDOG,
+        )
+        for banned in (
+            "GITHUB_ENV",
+            "GITHUB_OUTPUT",
+            "GITHUB_WORKSPACE",
+            "GITHUB_PATH",
+            "upload-artifact",
+            "actions/upload",
+            "$HOME/",
+            "mv /tmp/p.html",
+            "cp /tmp/p.html",
+            "tee /tmp/p.html",
+            "/tmp/p.js",
+            "/tmp/p.sh",
+        ):
+            self.assertNotIn(banned, WATCHDOG, banned)
+
 
 if __name__ == "__main__":
     unittest.main()
