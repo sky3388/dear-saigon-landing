@@ -1202,6 +1202,57 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("html +=", skipped)
         self.assertNotIn("root.innerHTML", skipped)
 
+    def test_menu_does_not_write_hours_or_poll(self):
+        self.assertNotIn("data-hours-pill", MENU_JS)
+        self.assertNotIn("status-text", MENU_JS)
+        self.assertNotIn("computeStatus", MENU_JS)
+        self.assertNotIn("torontoNow", MENU_JS)
+        self.assertNotIn("setInterval", MENU_JS)
+        self.assertNotIn("setTimeout", MENU_JS)
+        self.assertNotIn("requestAnimationFrame", MENU_JS)
+        self.assertNotIn("IntersectionObserver", MENU_JS)
+
+    def test_menu_photo_dimensions_are_literals(self):
+        card = MENU_JS.split("function card(item)", 1)[1].split("function render", 1)[0]
+        self.assertIn('loading="lazy" width="1200" height="900"', card)
+        self.assertNotIn("item.width", MENU_JS)
+        self.assertNotIn("item.height", MENU_JS)
+        self.assertNotIn("item.loading", MENU_JS)
+        self.assertNotIn("width=\"' +", MENU_JS)
+        self.assertNotIn("height=\"' +", MENU_JS)
+        self.assertNotIn("esc(item.width)", MENU_JS)
+        self.assertNotIn("esc(item.height)", MENU_JS)
+
+    def test_menu_empty_state_does_not_interpolate_query(self):
+        empty = MENU_JS.split("if (!shown) {", 1)[1].split("root.innerHTML", 1)[0]
+        self.assertIn(
+            'html = \'<p class="menu-empty">No dishes match that search. Try another word, or call us and we will help you choose.</p>\';',
+            empty,
+        )
+        self.assertNotIn("state.q", empty)
+        self.assertNotIn("state.cat", empty)
+        self.assertNotIn("hash", empty)
+        self.assertNotIn("esc(state", empty)
+        self.assertNotIn("search.value", empty)
+        self.assertNotIn("html +=", empty)
+
+    def test_menu_get_attribute_is_data_cat_only(self):
+        attrs = re.findall(r'getAttribute\("([^"]+)"', MENU_JS)
+        self.assertEqual(set(attrs), {"data-cat"})
+        self.assertGreaterEqual(len(attrs), 2)
+        for banned in (
+            "onclick",
+            "href",
+            "src",
+            "id",
+            "name",
+            "value",
+            "aria-pressed",
+        ):
+            self.assertNotIn(f'getAttribute("{banned}"', MENU_JS, banned)
+        self.assertNotIn("getAttribute(hash", MENU_JS)
+        self.assertNotIn("getAttribute(state", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2695,6 +2695,125 @@ class SafeFoundationTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, WATCHDOG, banned)
 
+    def test_hours_table_keys_are_zero_through_six(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours_obj = site_js.split("var HOURS = {", 1)[1].split("};", 1)[0]
+        keys = [int(k) for k in re.findall(r"^\s*(-?\d+)\s*:", hours_obj, re.M)]
+        self.assertEqual(keys, [0, 1, 2, 3, 4, 5, 6])
+        self.assertNotIn("7:", hours_obj)
+        self.assertNotIn("8:", hours_obj)
+        self.assertNotIn("-1:", hours_obj)
+        self.assertNotIn("24:", hours_obj)
+        self.assertNotIn("Sun:", hours_obj)
+        self.assertNotIn("Monday:", hours_obj)
+
+    def test_hours_iife_does_not_read_location_or_menu_dom(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertIn("var HOURS = {", hours)
+        for banned in (
+            "location.hash",
+            "location.search",
+            "location.href",
+            "history.",
+            "menuApp",
+            "menuChips",
+            "menuSearch",
+            "vegFilter",
+            "getElementById",
+            "DEAR_SAIGON_MENU",
+        ):
+            self.assertNotIn(banned, hours, banned)
+        self.assertNotIn("location.hash", reveal)
+        self.assertNotIn("location.hash", nav)
+
+    def test_hours_iife_selectors_are_pills_and_status_text(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, _, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(
+            re.findall(r'querySelectorAll\("([^"]+)"\)', hours),
+            ["[data-hours-pill]"],
+        )
+        self.assertEqual(
+            re.findall(r'(?<!All)querySelector\("([^"]+)"\)', hours),
+            [".status-text"],
+        )
+        self.assertIn('el.querySelector(".status-text")', hours)
+        self.assertNotIn('document.querySelector(".status-text")', hours)
+        self.assertNotIn("querySelectorAll('*')", hours)
+        self.assertNotIn("querySelectorAll(\"*\")", hours)
+
+    def test_reveal_iife_only_selects_reveal_nodes(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, reveal, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(
+            re.findall(r'querySelectorAll\("([^"]+)"\)', reveal),
+            [".reveal"],
+        )
+        self.assertEqual(
+            re.findall(r'(?<!All)querySelector\("([^"]+)"\)', reveal),
+            [],
+        )
+        self.assertNotIn("getElementById", reveal)
+        self.assertNotIn("data-hours-pill", reveal)
+        self.assertNotIn("menuApp", reveal)
+        self.assertNotIn("status-text", reveal)
+        self.assertNotIn("querySelectorAll('*')", reveal)
+
+    def test_nav_set_attribute_is_aria_expanded_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        attrs = re.findall(r'setAttribute\("([^"]+)"', site_js)
+        self.assertEqual(attrs, ["aria-expanded"])
+        _, _, nav = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertIn(
+            'btn.setAttribute("aria-expanded", open ? "true" : "false")',
+            nav,
+        )
+        for banned in (
+            "onclick",
+            "href",
+            "src",
+            "srcdoc",
+            "style",
+            "aria-pressed",
+        ):
+            self.assertNotIn(f'setAttribute("{banned}"', site_js, banned)
+        self.assertNotIn("setAttribute(open", site_js)
+
+    def test_watchdog_domain_is_hostname_not_a_url(self):
+        self.assertIn('DOMAIN="dearsaigonburlington.com"', WATCHDOG)
+        self.assertNotIn('DOMAIN="https://', WATCHDOG)
+        self.assertNotIn('DOMAIN="http://', WATCHDOG)
+        self.assertNotIn("DOMAIN=$SITE", WATCHDOG)
+        self.assertIn(
+            'SITE="https://skywalker8888.github.io/dear-saigon-landing/"',
+            WATCHDOG,
+        )
+        self.assertNotIn('SITE="https://dearsaigonburlington.com', WATCHDOG)
+        self.assertNotIn("SITE=$DOMAIN", WATCHDOG)
+        self.assertNotIn("curl $DOMAIN", WATCHDOG)
+        self.assertNotIn('curl "$DOMAIN"', WATCHDOG)
+
+    def test_watchdog_python_is_dns_lookup_only(self):
+        py_lines = [
+            line.strip()
+            for line in WATCHDOG.splitlines()
+            if re.search(r"\bpython3\b", line)
+        ]
+        self.assertEqual(len(py_lines), 1)
+        py = py_lines[0]
+        self.assertIn("import socket,sys", py)
+        self.assertIn("socket.gethostbyname('$DOMAIN')", py)
+        self.assertNotIn("$SITE", py)
+        self.assertNotIn("/tmp/p.html", py)
+        self.assertNotIn("urllib", py)
+        self.assertNotIn("subprocess", py)
+        self.assertNotIn("os.system", py)
+        self.assertNotIn("open(", py)
+        self.assertEqual(WATCHDOG.count("python3"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
