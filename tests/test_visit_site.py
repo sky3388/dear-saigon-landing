@@ -1253,6 +1253,46 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("getAttribute(hash", MENU_JS)
         self.assertNotIn("getAttribute(state", MENU_JS)
 
+    def test_menu_closest_is_data_cat_only(self):
+        selectors = re.findall(r'\.closest\("([^"]+)"\)', MENU_JS)
+        self.assertEqual(selectors, ["[data-cat]"])
+        self.assertIn('var btn = e.target.closest("[data-cat]");', MENU_JS)
+        self.assertIn("if (!btn) return;", MENU_JS)
+        for banned in (
+            "closest(\"button\")",
+            "closest(\"a\")",
+            "closest(\"*\")",
+            "closest(\".chip\")",
+            "closest(hash",
+            "closest(state",
+            "closest(e.target",
+        ):
+            self.assertNotIn(banned, MENU_JS, banned)
+        self.assertNotIn("parentElement.closest", MENU_JS)
+
+    def test_menu_classlist_toggle_is_is_on_only(self):
+        tokens = re.findall(r'classList\.toggle\("([^"]+)"', MENU_JS)
+        self.assertEqual(tokens, ["is-on", "is-on", "is-on"])
+        self.assertNotIn("classList.add", MENU_JS)
+        self.assertNotIn("classList.remove", MENU_JS)
+        self.assertNotIn('classList.toggle("is-open"', MENU_JS)
+        self.assertNotIn('classList.toggle("is-closed"', MENU_JS)
+        self.assertNotIn("className =", MENU_JS)
+        self.assertNotIn("classList.toggle(hash", MENU_JS)
+        self.assertNotIn("classList.toggle(state", MENU_JS)
+
+    def test_menu_query_selector_all_is_data_cat_only(self):
+        selectors = re.findall(r'querySelectorAll\("([^"]+)"\)', MENU_JS)
+        self.assertEqual(selectors, ["[data-cat]", "[data-cat]"])
+        self.assertNotIn("querySelectorAll('*')", MENU_JS)
+        self.assertNotIn('querySelectorAll("button")', MENU_JS)
+        self.assertNotIn('querySelectorAll(".chip")', MENU_JS)
+        self.assertNotIn("querySelectorAll(hash", MENU_JS)
+        self.assertNotIn("querySelectorAll(state", MENU_JS)
+        self.assertNotIn("data-hours-pill", MENU_JS)
+        self.assertNotIn("getElementsByClassName", MENU_JS)
+        self.assertNotIn("getElementsByTagName", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

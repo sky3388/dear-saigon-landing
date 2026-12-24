@@ -2814,6 +2814,147 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("open(", py)
         self.assertEqual(WATCHDOG.count("python3"), 1)
 
+    def test_hours_classlist_tokens_are_open_closed_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, _, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        tokens = re.findall(
+            r'classList\.(?:add|remove|toggle|contains|replace)\(([^)]+)\)',
+            hours,
+        )
+        self.assertEqual(
+            tokens,
+            ['"is-open", "is-closed"', 's.open ? "is-open" : "is-closed"'],
+        )
+        self.assertNotIn("is-schedule", hours)
+        self.assertNotIn('classList.add("in")', hours)
+        self.assertNotIn("className =", hours)
+        self.assertNotIn("classList.add(s.text", hours)
+        self.assertNotIn("classList.toggle(\"is-open\")", hours)
+
+    def test_nav_iife_selectors_are_topbar_and_toggle(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, _, nav = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertEqual(
+            re.findall(r'(?<!All)querySelector\("([^"]+)"\)', nav),
+            [".topbar", ".nav-toggle"],
+        )
+        self.assertEqual(re.findall(r'querySelectorAll\("([^"]+)"\)', nav), [])
+        self.assertNotIn("getElementById", nav)
+        self.assertNotIn("data-hours-pill", nav)
+        self.assertNotIn("menuApp", nav)
+        self.assertNotIn("querySelectorAll", nav)
+        self.assertNotIn("querySelector(open", nav)
+        self.assertNotIn("querySelector(bar", nav)
+
+    def test_hours_clock_option_keys_are_exact(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        options = site_js.split("new Intl.DateTimeFormat(", 1)[1].split(
+            ").formatToParts", 1
+        )[0]
+        keys = re.findall(r"^\s*([A-Za-z0-9]+):", options, re.M)
+        self.assertEqual(
+            keys,
+            ["timeZone", "weekday", "hour", "minute", "hour12"],
+        )
+        self.assertIn('timeZone: "America/Toronto"', options)
+        self.assertIn('weekday: "short"', options)
+        self.assertIn('hour: "numeric"', options)
+        self.assertIn('minute: "numeric"', options)
+        self.assertIn("hour12: false", options)
+        self.assertNotIn("second:", options)
+        self.assertNotIn("dayPeriod:", options)
+        self.assertNotIn("timeZoneName:", options)
+        self.assertNotIn("fractionalSecondDigits", options)
+        self.assertEqual(site_js.count("new Intl.DateTimeFormat("), 1)
+
+    def test_watchdog_site_and_domain_are_assigned_once(self):
+        self.assertEqual(len(re.findall(r'^\s*SITE=', WATCHDOG, re.M)), 1)
+        self.assertEqual(len(re.findall(r'^\s*DOMAIN=', WATCHDOG, re.M)), 1)
+        self.assertEqual(
+            WATCHDOG.count(
+                'SITE="https://skywalker8888.github.io/dear-saigon-landing/"'
+            ),
+            1,
+        )
+        self.assertEqual(
+            WATCHDOG.count('DOMAIN="dearsaigonburlington.com"'),
+            1,
+        )
+        self.assertNotIn("SITE=$", WATCHDOG)
+        self.assertNotIn("DOMAIN=$", WATCHDOG)
+        self.assertNotIn("SITE+=", WATCHDOG)
+        self.assertNotIn("DOMAIN+=", WATCHDOG)
+
+    def test_watchdog_curl_has_no_auth_or_header_injection(self):
+        curl_lines = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bcurl\b", line)
+        ]
+        self.assertEqual(len(curl_lines), 1)
+        curl = curl_lines[0]
+        for banned in (
+            " -u ",
+            "--user",
+            " -H ",
+            "--header",
+            "Authorization",
+            "Bearer",
+            "GH_TOKEN",
+            "github.token",
+            "--oauth2-bearer",
+            "--anyauth",
+            "--netrc",
+            "-n ",
+        ):
+            self.assertNotIn(banned, curl, banned)
+        self.assertNotIn("$DOMAIN", curl)
+        self.assertIn('"$SITE"', curl)
+
+    def test_reveal_classlist_tokens_are_in_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, reveal, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        tokens = re.findall(
+            r'classList\.(?:add|remove|toggle|contains|replace)\(([^)]+)\)',
+            reveal,
+        )
+        self.assertEqual(tokens, ['"in"', '"in"'])
+        self.assertNotIn("is-open", reveal)
+        self.assertNotIn("is-closed", reveal)
+        self.assertNotIn("data-hours-pill", reveal)
+        self.assertNotIn("className =", reveal)
+        self.assertNotIn("classList.remove", reveal)
+
+    def test_nav_classlist_tokens_are_is_open_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, _, nav = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        tokens = re.findall(
+            r'classList\.(?:add|remove|toggle|contains|replace)\(([^)]+)\)',
+            nav,
+        )
+        self.assertEqual(tokens, ['"is-open"'])
+        self.assertIn('bar.classList.toggle("is-open")', nav)
+        self.assertNotIn("is-closed", nav)
+        self.assertNotIn('classList.add("in")', nav)
+        self.assertNotIn("className =", nav)
+        self.assertNotIn("btn.classList", nav)
+        self.assertNotIn("document.body.classList", nav)
+
+    def test_watchdog_dns_failure_does_not_append_alerts(self):
+        dns_block = WATCHDOG.split(
+            "# 2) Observe custom-domain DNS", 1
+        )[1].split("# 3)", 1)[0]
+        self.assertNotIn("alerts=", dns_block)
+        self.assertNotIn("alerts+=", dns_block)
+        self.assertIn(
+            "does not currently resolve. No action is authorized by this check.",
+            dns_block,
+        )
+        self.assertIn(
+            "This check does not authorize a Pages or DNS change.",
+            dns_block,
+        )
+        self.assertNotIn("gh issue", dns_block)
+        self.assertNotIn("curl", dns_block)
+
 
 if __name__ == "__main__":
     unittest.main()
