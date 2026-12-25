@@ -1293,6 +1293,53 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("getElementsByClassName", MENU_JS)
         self.assertNotIn("getElementsByTagName", MENU_JS)
 
+    def test_menu_document_api_is_get_element_by_id_only(self):
+        apis = re.findall(r"\bdocument\.(\w+)", MENU_JS)
+        self.assertEqual(apis, ["getElementById"] * 4)
+        self.assertEqual(
+            re.findall(r'getElementById\("([^"]+)"\)', MENU_JS),
+            ["menuApp", "menuChips", "menuSearch", "vegFilter"],
+        )
+        self.assertNotIn("document.body", MENU_JS)
+        self.assertNotIn("document.documentElement", MENU_JS)
+        self.assertNotIn("document.cookie", MENU_JS)
+        self.assertNotIn("document.write", MENU_JS)
+
+    def test_menu_has_no_query_selector_single(self):
+        self.assertEqual(re.findall(r"(?<!All)querySelector\(", MENU_JS), [])
+        self.assertEqual(
+            re.findall(r'querySelectorAll\("([^"]+)"\)', MENU_JS),
+            ["[data-cat]", "[data-cat]"],
+        )
+        self.assertNotIn("querySelector(hash", MENU_JS)
+        self.assertNotIn("querySelector(state", MENU_JS)
+        self.assertNotIn("querySelector(btn", MENU_JS)
+        self.assertNotIn("querySelectorAll('*')", MENU_JS)
+
+    def test_menu_chip_and_veg_mutations_run_before_render(self):
+        chip = MENU_JS.split('chips.addEventListener("click"', 1)[1].split(
+            "var search", 1
+        )[0]
+        self.assertLess(
+            chip.index('state.cat = btn.getAttribute("data-cat");'),
+            chip.index("render();"),
+        )
+        self.assertLess(
+            chip.index('el.setAttribute("aria-pressed"'),
+            chip.index("render();"),
+        )
+        self.assertLess(
+            chip.index('el.classList.toggle("is-on"'),
+            chip.index("render();"),
+        )
+        self.assertEqual(chip.count("render();"), 1)
+        veg = MENU_JS.split('veg.addEventListener("click"', 1)[1].split(
+            "var hash", 1
+        )[0]
+        self.assertLess(veg.index("state.veg = !state.veg;"), veg.index("render();"))
+        self.assertLess(veg.index("setAttribute"), veg.index("render();"))
+        self.assertEqual(veg.count("render();"), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

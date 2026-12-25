@@ -2955,6 +2955,104 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("gh issue", dns_block)
         self.assertNotIn("curl", dns_block)
 
+    def test_hours_clock_constructs_date_only_for_toronto_parts(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertEqual(site_js.count("new Date()"), 1)
+        self.assertEqual(site_js.count("new Date"), 1)
+        self.assertIn("formatToParts(new Date())", site_js)
+        self.assertNotIn("new Date().", site_js)
+        self.assertNotIn("new Date(map", site_js)
+        self.assertNotIn("Date.parse", site_js)
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertIn("formatToParts(new Date())", hours)
+        self.assertNotIn("new Date", reveal)
+        self.assertNotIn("new Date", nav)
+
+    def test_hours_iife_does_not_write_styles_or_attributes(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, _, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertIn("t.textContent = s.text", hours)
+        self.assertNotIn("style.", hours)
+        self.assertNotIn("cssText", hours)
+        self.assertNotIn("setAttribute", hours)
+        self.assertNotIn("removeAttribute", hours)
+        self.assertNotIn("setProperty", hours)
+        self.assertNotIn("innerText", hours)
+        self.assertNotIn("outerHTML", hours)
+
+    def test_reveal_style_write_is_transition_delay_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r"\.style\.(\w+)", reveal), ["transitionDelay"])
+        self.assertIn(
+            'el.style.transitionDelay = Math.min(group, 6) * 70 + "ms";',
+            reveal,
+        )
+        self.assertNotIn("cssText", reveal)
+        self.assertNotIn("style.setProperty", reveal)
+        self.assertNotIn("el.style =", reveal)
+        self.assertNotIn("e.style.", reveal)
+        self.assertNotIn("style.", nav)
+
+    def test_reveal_observe_is_outside_intersection_callback(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, reveal, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        callback = reveal.split(
+            "new IntersectionObserver(function (entries) {", 1
+        )[1].split("}, { threshold", 1)[0]
+        self.assertIn("io.unobserve(el);", callback)
+        self.assertNotIn("io.observe", callback)
+        self.assertNotIn(".observe(", callback)
+        self.assertIn("els.forEach(function (e) { io.observe(e); });", reveal)
+        self.assertLess(
+            reveal.index("}, { threshold"),
+            reveal.index("io.observe(e)"),
+        )
+
+    def test_watchdog_issue_subcommands_are_exactly_list_comment_create(self):
+        subs = re.findall(r"\bgh issue (\S+)", WATCHDOG)
+        self.assertEqual(subs, ["list", "comment", "create"])
+        self.assertEqual(WATCHDOG.count("gh issue list"), 1)
+        self.assertEqual(WATCHDOG.count("gh issue comment"), 1)
+        self.assertEqual(WATCHDOG.count("gh issue create"), 1)
+        self.assertNotIn("gh issue pin", WATCHDOG)
+        self.assertNotIn("gh issue transfer", WATCHDOG)
+        self.assertNotIn("gh issue develop", WATCHDOG)
+
+    def test_watchdog_issue_title_is_assigned_inside_alert_gate(self):
+        before, after = WATCHDOG.split('if [ -n "$alerts" ]; then', 1)
+        self.assertNotIn('title="', before)
+        self.assertNotIn("--title", before)
+        self.assertIn('title="Dear Saigon watchdog: action needed"', after)
+        self.assertEqual(len(re.findall(r"^\s*title=", WATCHDOG, re.M)), 1)
+        self.assertIn('gh issue create --repo "$GITHUB_REPOSITORY" --title "$title"', after)
+        self.assertNotIn("--title $title", after.replace('"$title"', ""))
+
+    def test_watchdog_dates_are_utc_only(self):
+        date_calls = re.findall(r"\$\(date[^)]*\)", WATCHDOG)
+        self.assertEqual(date_calls, ["$(date -u)", "$(date -u)"])
+        self.assertIn(
+            'echo "## Dear Saigon watchdog — $(date -u)" >> "$GITHUB_STEP_SUMMARY"',
+            WATCHDOG,
+        )
+        self.assertNotIn("date +", WATCHDOG)
+        self.assertNotIn("TZ=", WATCHDOG)
+        self.assertNotIn("timedatectl", WATCHDOG)
+
+    def test_watchdog_has_no_actions_and_a_single_step(self):
+        self.assertNotIn("uses:", WATCHDOG)
+        self.assertNotIn("actions/", WATCHDOG)
+        self.assertEqual(WATCHDOG.count("- name:"), 1)
+        self.assertIn("- name: Run checks", WATCHDOG)
+        self.assertEqual(len(re.findall(r"^jobs:", WATCHDOG, re.M)), 1)
+        self.assertIn("jobs:\n  check:", WATCHDOG)
+        self.assertNotIn("actions/checkout", WATCHDOG)
+        self.assertNotIn("actions/github-script", WATCHDOG)
+
 
 if __name__ == "__main__":
     unittest.main()
