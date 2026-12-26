@@ -1340,6 +1340,50 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertLess(veg.index("setAttribute"), veg.index("render();"))
         self.assertEqual(veg.count("render();"), 1)
 
+    def test_menu_search_listener_only_assigns_query(self):
+        search = MENU_JS.split('search.addEventListener("input"', 1)[1].split(
+            "var veg", 1
+        )[0]
+        self.assertIn("state.q = search.value.trim().toLowerCase();", search)
+        self.assertEqual(search.count("render();"), 1)
+        self.assertLess(
+            search.index("state.q = search.value.trim().toLowerCase();"),
+            search.index("render();"),
+        )
+        self.assertNotIn("state.cat", search)
+        self.assertNotIn("state.veg", search)
+        self.assertNotIn("setAttribute", search)
+        self.assertNotIn("classList", search)
+        self.assertNotIn("innerHTML", search)
+        self.assertNotIn("location.hash", search)
+
+    def test_menu_hash_block_is_boot_time_only(self):
+        hash_block = MENU_JS.split("var hash =", 1)[1].rsplit("render();", 1)[0]
+        self.assertIn(
+            '(location.hash || "").replace("#", "")',
+            hash_block,
+        )
+        self.assertIn(
+            "cats.some(function (c) { return c.id === hash; })",
+            hash_block,
+        )
+        self.assertIn("state.cat = hash;", hash_block)
+        self.assertNotIn("addEventListener", hash_block)
+        self.assertNotIn("innerHTML", hash_block)
+        self.assertNotIn("search.value", hash_block)
+        self.assertNotIn("state.q", hash_block)
+        self.assertNotIn("state.veg", hash_block)
+        self.assertNotIn("hashchange", hash_block)
+
+    def test_menu_innerhtml_assignment_is_exactly_once_on_root(self):
+        self.assertEqual(MENU_JS.count("innerHTML"), 1)
+        self.assertEqual(re.findall(r"(\w+)\.innerHTML\s*=", MENU_JS), ["root"])
+        self.assertEqual(MENU_JS.count("root.innerHTML = html;"), 1)
+        self.assertNotIn("chips.innerHTML", MENU_JS)
+        self.assertNotIn("document.body.innerHTML", MENU_JS)
+        self.assertNotIn("innerHTML +=", MENU_JS)
+        self.assertNotIn("insertAdjacentHTML", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

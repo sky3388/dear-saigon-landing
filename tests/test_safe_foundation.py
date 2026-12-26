@@ -3053,6 +3053,137 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("actions/checkout", WATCHDOG)
         self.assertNotIn("actions/github-script", WATCHDOG)
 
+    def test_hours_iife_does_not_consult_motion_preferences(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(site_js.count("matchMedia"), 1)
+        self.assertIn(
+            'window.matchMedia("(prefers-reduced-motion: reduce)")',
+            reveal,
+        )
+        self.assertNotIn("matchMedia", hours)
+        self.assertNotIn("prefers-reduced-motion", hours)
+        self.assertNotIn("matchMedia", nav)
+        self.assertIn("setInterval(render, 60000)", hours)
+        self.assertIn('querySelectorAll("[data-hours-pill]")', hours)
+
+    def test_document_apis_are_isolated_per_site_iife(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"\bdocument\.(\w+)", hours),
+            ["querySelectorAll"],
+        )
+        self.assertEqual(
+            re.findall(r"\bdocument\.(\w+)", reveal),
+            ["querySelectorAll"],
+        )
+        self.assertEqual(
+            re.findall(r"\bdocument\.(\w+)", nav),
+            ["querySelector", "querySelector"],
+        )
+        self.assertNotIn("document.cookie", site_js)
+        self.assertNotIn("document.write", site_js)
+        self.assertNotIn("document.location", site_js)
+        self.assertNotIn("document.getElementById", site_js)
+
+    def test_reveal_iife_does_not_write_text_or_aria(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, reveal, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertIn('el.classList.add("in")', reveal)
+        self.assertIn("el.style.transitionDelay", reveal)
+        for banned in (
+            "textContent",
+            "innerText",
+            "innerHTML",
+            "setAttribute",
+            "removeAttribute",
+            "aria-expanded",
+            "aria-pressed",
+            "status-text",
+        ):
+            self.assertNotIn(banned, reveal, banned)
+
+    def test_watchdog_env_is_only_github_token(self):
+        env_block = WATCHDOG.split("env:", 1)[1].split("run: |", 1)[0]
+        keys = re.findall(r"^\s+([A-Z0-9_]+):", env_block, re.M)
+        self.assertEqual(keys, ["GH_TOKEN"])
+        self.assertIn("GH_TOKEN: ${{ github.token }}", env_block)
+        self.assertNotIn("secrets.", env_block)
+        self.assertNotIn("GITHUB_TOKEN:", env_block)
+        self.assertNotIn("PAT", env_block)
+        self.assertEqual(WATCHDOG.count("\n        env:"), 1)
+
+    def test_watchdog_fail_open_is_only_on_issue_writes(self):
+        self.assertEqual(re.findall(r"\|\| true", WATCHDOG), ["|| true", "|| true"])
+        self.assertIn(
+            'gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body" || true',
+            WATCHDOG,
+        )
+        self.assertIn(
+            'gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" || true',
+            WATCHDOG,
+        )
+        curl_lines = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bcurl\b", line)
+        ]
+        self.assertEqual(len(curl_lines), 1)
+        self.assertNotIn("|| true", curl_lines[0])
+        up_block = WATCHDOG.split("# 1) Website up?", 1)[1].split("# 2)", 1)[0]
+        self.assertNotIn("|| true", up_block)
+        self.assertIn("|| echo 000", up_block)
+
+    def test_watchdog_stderr_suppression_is_dns_and_issue_list_only(self):
+        self.assertEqual(WATCHDOG.count("2>/dev/null"), 2)
+        dns_block = WATCHDOG.split(
+            "# 2) Observe custom-domain DNS", 1
+        )[1].split("# 3)", 1)[0]
+        self.assertIn("2>/dev/null", dns_block)
+        list_lines = [
+            line for line in WATCHDOG.splitlines() if "gh issue list" in line
+        ]
+        self.assertEqual(len(list_lines), 1)
+        self.assertIn("2>/dev/null", list_lines[0])
+        up_block = WATCHDOG.split("# 1) Website up?", 1)[1].split("# 2)", 1)[0]
+        self.assertNotIn("2>/dev/null", up_block)
+        comment_block = WATCHDOG.split("gh issue comment", 1)[1]
+        self.assertNotIn("2>/dev/null", comment_block)
+
+    def test_watchdog_workflow_name_is_exact(self):
+        self.assertTrue(
+            WATCHDOG.startswith("name: Dear Saigon Visit-only Watchdog\n")
+        )
+        self.assertEqual(
+            WATCHDOG.count("name: Dear Saigon Visit-only Watchdog"), 1
+        )
+        self.assertIn("jobs:\n  check:", WATCHDOG)
+        self.assertNotIn("jobs:\n  deploy:", WATCHDOG)
+        self.assertNotIn("name: Deploy", WATCHDOG)
+        self.assertIn("- name: Run checks", WATCHDOG)
+
+    def test_pr_safety_steps_are_exactly_checkout_tests_and_diff_check(self):
+        workflow = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertTrue(workflow.startswith("name: Pull request safety checks\n"))
+        self.assertIn("jobs:\n  verify:", workflow)
+        self.assertEqual(
+            re.findall(r"^\s+- name: (.+)$", workflow, re.M),
+            [
+                "Check out the exact review commit",
+                "Run fail-closed content and policy tests",
+                "Reject whitespace errors in the pull-request diff",
+            ],
+        )
+        self.assertEqual(workflow.count("jobs:"), 1)
+        self.assertNotIn("jobs:\n  deploy:", workflow)
+        self.assertNotIn("uses: actions/setup-node", workflow)
+        self.assertNotIn("pip install", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()
