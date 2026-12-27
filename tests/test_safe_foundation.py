@@ -3184,6 +3184,141 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("uses: actions/setup-node", workflow)
         self.assertNotIn("pip install", workflow)
 
+    def test_reduced_motion_css_fail_opens_reveal(self):
+        self.assertEqual(CSS.count("@media (prefers-reduced-motion: reduce)"), 1)
+        block = CSS.split("@media (prefers-reduced-motion: reduce)", 1)[1]
+        self.assertIn(".reveal { opacity: 1; transform: none; }", block)
+        self.assertIn("animation: none !important", block)
+        self.assertIn("transition: none !important", block)
+        self.assertIn("scroll-behavior: auto !important", block)
+        self.assertNotIn("opacity: 0", block)
+        self.assertNotIn("visibility: hidden", block)
+        self.assertNotIn("display: none", block)
+
+    def test_watchdog_github_repository_is_only_a_repo_flag(self):
+        self.assertEqual(WATCHDOG.count("GITHUB_REPOSITORY"), 3)
+        self.assertEqual(
+            re.findall(r'--repo "\$GITHUB_REPOSITORY"', WATCHDOG),
+            ['--repo "$GITHUB_REPOSITORY"'] * 3,
+        )
+        curl = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bcurl\b", line)
+        ][0]
+        self.assertNotIn("GITHUB_REPOSITORY", curl)
+        self.assertNotIn(
+            "GITHUB_REPOSITORY",
+            WATCHDOG.split("# 2) Observe custom-domain DNS", 1)[1].split("# 3)", 1)[0],
+        )
+        self.assertNotIn("$GITHUB_REPOSITORY", WATCHDOG.split("SITE=", 1)[0])
+        self.assertNotIn("GITHUB_REPOSITORY", WATCHDOG.split("run: |", 1)[0])
+
+    def test_watchdog_grep_is_not_recursive(self):
+        greps = [
+            line for line in WATCHDOG.splitlines() if re.search(r"\bgrep\b", line)
+        ]
+        self.assertEqual(len(greps), 6)
+        for line in greps:
+            self.assertNotIn("grep -r", line)
+            self.assertNotIn("grep -R", line)
+            self.assertNotIn("--recursive", line)
+            self.assertNotIn("grep -Er", line)
+            self.assertNotIn("grep -rE", line)
+            self.assertIn("/tmp/p.html", line)
+
+    def test_watchdog_issue_commands_are_non_interactive(self):
+        issue_cmds = [
+            line for line in WATCHDOG.splitlines() if "gh issue" in line
+        ]
+        self.assertEqual(len(issue_cmds), 3)
+        for line in issue_cmds:
+            for banned in (
+                "--web",
+                "--editor",
+                "--confirm",
+                "--fill",
+                "--recover",
+                "--assignee",
+                "--label",
+            ):
+                self.assertNotIn(banned, line, banned)
+        self.assertNotIn("GH_FORCE_TTY", WATCHDOG)
+        self.assertNotIn("EDITOR=", WATCHDOG)
+
+    def test_pr_safety_python_is_only_unittest_discover(self):
+        workflow = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(workflow.count("python3"), 1)
+        self.assertIn("python3 -m unittest discover -s tests -v", workflow)
+        self.assertNotIn("python3 -c", workflow)
+        self.assertNotIn("python3 -m pip", workflow)
+        self.assertNotIn("pytest", workflow)
+        self.assertNotIn("coverage", workflow)
+        self.assertNotIn("pip install", workflow)
+
+    def test_workflows_have_no_job_level_permissions(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        files = sorted(
+            list(workflow_dir.glob("*.yml")) + list(workflow_dir.glob("*.yaml"))
+        )
+        self.assertEqual(
+            [path.name for path in files],
+            ["pr-safety.yml", "watchdog.yml"],
+        )
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(
+                len(re.findall(r"^permissions:", text, re.M)),
+                1,
+                path.name,
+            )
+            self.assertEqual(
+                len(re.findall(r"^[ \t]+permissions:", text, re.M)),
+                0,
+                path.name,
+            )
+            self.assertNotIn("permissions: write-all", text, path.name)
+            self.assertNotIn("id-token: write", text, path.name)
+
+    def test_hours_iife_foreach_is_clock_parts_and_pills_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(hours.count(".forEach("), 2)
+        self.assertIn(
+            "parts.forEach(function (p) { map[p.type] = p.value; });",
+            hours,
+        )
+        self.assertIn(
+            'document.querySelectorAll("[data-hours-pill]").forEach',
+            hours,
+        )
+        self.assertNotIn("els.forEach", hours)
+        self.assertNotIn("HOURS.forEach", hours)
+        self.assertNotIn("DAY_NAMES.forEach", hours)
+        self.assertNotIn("entries.forEach", hours)
+        self.assertIn("entries.forEach", reveal)
+        self.assertNotIn(".forEach(", nav)
+
+    def test_nav_iife_does_not_write_markup(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, _, nav = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertIn('btn.addEventListener("click"', nav)
+        self.assertIn('bar.classList.toggle("is-open")', nav)
+        for banned in (
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "createElement",
+            "insertBefore",
+            "appendChild",
+            "replaceChildren",
+            "document.write",
+            "textContent",
+        ):
+            self.assertNotIn(banned, nav, banned)
+
 
 if __name__ == "__main__":
     unittest.main()

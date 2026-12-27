@@ -1384,6 +1384,47 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("innerHTML +=", MENU_JS)
         self.assertNotIn("insertAdjacentHTML", MENU_JS)
 
+    def test_menu_veg_listener_only_toggles_veg(self):
+        veg = MENU_JS.split('veg.addEventListener("click"', 1)[1].split(
+            "var hash", 1
+        )[0]
+        self.assertIn("state.veg = !state.veg;", veg)
+        self.assertEqual(veg.count("render();"), 1)
+        self.assertLess(veg.index("state.veg = !state.veg;"), veg.index("render();"))
+        self.assertNotIn("state.cat", veg)
+        self.assertNotIn("state.q", veg)
+        self.assertNotIn("innerHTML", veg)
+        self.assertNotIn("location.hash", veg)
+        self.assertNotIn("search.value", veg)
+        self.assertNotIn("data-cat", veg)
+
+    def test_menu_chip_listener_does_not_assign_query_or_veg(self):
+        chip = MENU_JS.split('chips.addEventListener("click"', 1)[1].split(
+            "var search", 1
+        )[0]
+        self.assertIn('state.cat = btn.getAttribute("data-cat");', chip)
+        self.assertEqual(chip.count("render();"), 1)
+        self.assertNotIn("state.q", chip)
+        self.assertNotIn("state.veg", chip)
+        self.assertNotIn("innerHTML", chip)
+        self.assertNotIn("location.hash", chip)
+        self.assertNotIn("search.value", chip)
+        self.assertNotIn("DEAR_SAIGON_MENU", chip)
+
+    def test_menu_location_api_is_hash_read_only(self):
+        self.assertEqual(re.findall(r"\blocation\.(\w+)", MENU_JS), ["hash"])
+        self.assertEqual(MENU_JS.count("location.hash"), 1)
+        self.assertIn(
+            'var hash = (location.hash || "").replace("#", "");',
+            MENU_JS,
+        )
+        self.assertNotIn("location.hash =", MENU_JS)
+        self.assertNotIn("window.location", MENU_JS)
+        self.assertNotIn("location.assign", MENU_JS)
+        self.assertNotIn("location.replace", MENU_JS)
+        self.assertNotIn("location.search", MENU_JS)
+        self.assertNotIn("location.href", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
