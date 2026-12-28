@@ -3319,6 +3319,162 @@ class SafeFoundationTests(unittest.TestCase):
         ):
             self.assertNotIn(banned, nav, banned)
 
+    def test_hours_iife_does_not_write_markup(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, _, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        self.assertIn("t.textContent = s.text", hours)
+        for banned in (
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "createElement",
+            "insertBefore",
+            "appendChild",
+            "replaceChildren",
+            "document.write",
+            "insertAdjacentText",
+        ):
+            self.assertNotIn(banned, hours, banned)
+
+    def test_hours_status_payload_is_open_and_text_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, _, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        compute = hours.split("function computeStatus()", 1)[1].split(
+            "function render()", 1
+        )[0]
+        self.assertEqual(
+            re.findall(r"return \{([^}]+)\}", compute),
+            [
+                ' open: true, text: "Open now · closes " + fmtTime(today[1]) ',
+                ' open: true, text: "Open now · until " + fmtTime(today[1]) ',
+                ' open: false, text: "Closed — opens " + nextOpening(now) ',
+            ],
+        )
+        self.assertNotIn("html:", compute)
+        self.assertNotIn("href:", compute)
+        self.assertNotIn("innerHTML", compute)
+        render = hours.split("function render()", 1)[1]
+        self.assertIn('el.classList.add(s.open ? "is-open" : "is-closed")', render)
+        self.assertIn("t.textContent = s.text", render)
+        self.assertNotIn("s.html", hours)
+        self.assertNotIn("s.href", hours)
+        self.assertNotIn("s.innerHTML", hours)
+
+    def test_reveal_iife_foreach_is_els_and_entries_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(reveal.count(".forEach("), 3)
+        self.assertIn(
+            'els.forEach(function (e) { e.classList.add("in"); });',
+            reveal,
+        )
+        self.assertIn("entries.forEach(function (entry) {", reveal)
+        self.assertIn("els.forEach(function (e) { io.observe(e); });", reveal)
+        self.assertNotIn("HOURS.forEach", reveal)
+        self.assertNotIn("parts.forEach", reveal)
+        self.assertNotIn("[data-hours-pill]", reveal)
+        self.assertNotIn("DAY_NAMES.forEach", reveal)
+        self.assertNotIn(".forEach(", nav)
+        self.assertEqual(hours.count(".forEach("), 2)
+
+    def test_site_window_api_is_reveal_match_media_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r"\bwindow\.(\w+)", site_js), ["matchMedia"])
+        self.assertEqual(
+            re.findall(r'"(\w+)" in window', site_js),
+            ["IntersectionObserver"],
+        )
+        self.assertIn(
+            'window.matchMedia("(prefers-reduced-motion: reduce)")',
+            reveal,
+        )
+        self.assertIn('"IntersectionObserver" in window', reveal)
+        self.assertNotIn("window.", hours)
+        self.assertNotIn("window.", nav)
+        self.assertNotIn("window.location", site_js)
+        self.assertNotIn("window.open", site_js)
+        self.assertNotIn("window.HOURS", site_js)
+        self.assertNotIn("window.render", site_js)
+
+    def test_watchdog_greps_are_exactly_the_six_homepage_checks(self):
+        greps = [
+            line.strip()
+            for line in WATCHDOG.splitlines()
+            if re.search(r"\bgrep\b", line)
+        ]
+        self.assertEqual(
+            greps,
+            [
+                'if [ "$code" = "200" ] && grep -q "DEAR SAIGON" /tmp/p.html; then',
+                'if grep -Eqi "Checkout|Pay Now|ready in ~20 min|no app fees" /tmp/p.html; then',
+                'elif grep -q "Online ordering is not enabled on this page." /tmp/p.html; then',
+                'if grep -Eqi "posthog|google-analytics|assets.emergent.sh|session.?record" /tmp/p.html; then',
+                "if grep -Eiq 'stripe|clover\\.com|doordash|ubereats|skipthedishes' /tmp/p.html; then",
+                'if grep -q "menu.html" /tmp/p.html; then',
+            ],
+        )
+        for line in greps:
+            self.assertIn("/tmp/p.html", line)
+            self.assertNotIn("$GITHUB_REPOSITORY", line)
+            self.assertNotIn("$GH_TOKEN", line)
+
+    def test_watchdog_has_no_matrix_needs_or_continue_on_error(self):
+        pr_safety = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        for path_name, text in (
+            ("watchdog.yml", WATCHDOG),
+            ("pr-safety.yml", pr_safety),
+        ):
+            for banned in (
+                "strategy:",
+                "matrix:",
+                "continue-on-error",
+                "concurrency:",
+                "needs:",
+                "services:",
+                "container:",
+                "environment:",
+            ):
+                self.assertNotIn(banned, text, f"{path_name} {banned}")
+
+    def test_watchdog_issue_search_is_title_only(self):
+        self.assertIn('--search "in:title $title"', WATCHDOG)
+        self.assertNotIn("in:body", WATCHDOG)
+        self.assertNotIn("in:comments", WATCHDOG)
+        self.assertNotIn("--search \"$alerts\"", WATCHDOG)
+        self.assertNotIn("--search \"$body\"", WATCHDOG)
+        self.assertNotIn("in:title $alerts", WATCHDOG)
+        self.assertNotIn("/tmp/p.html", WATCHDOG.split('if [ -n "$alerts" ]; then', 1)[1])
+
+    def test_pr_safety_has_no_env_and_checkout_with_is_fetch_depth_only(self):
+        workflow = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("env:", workflow)
+        self.assertNotIn("secrets.", workflow)
+        self.assertEqual(workflow.count("with:"), 1)
+        with_block = workflow.split("with:", 1)[1].split("- name:", 1)[0]
+        self.assertEqual(
+            re.findall(r"^\s+([A-Za-z0-9_-]+):", with_block, re.M),
+            ["fetch-depth"],
+        )
+        self.assertIn("fetch-depth: 0", with_block)
+        self.assertNotIn("persist-credentials:", with_block)
+        self.assertNotIn("token:", with_block)
+        self.assertNotIn("submodules:", with_block)
+        self.assertNotIn("ssh-key:", with_block)
+        self.assertEqual(re.findall(r"\bgit\s+(\S+)", workflow), ["diff"])
+        self.assertIn(
+            'git diff --check "origin/${{ github.base_ref }}...HEAD"',
+            workflow,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

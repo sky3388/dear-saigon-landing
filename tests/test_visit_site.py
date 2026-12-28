@@ -1425,6 +1425,51 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("location.search", MENU_JS)
         self.assertNotIn("location.href", MENU_JS)
 
+    def test_menu_window_api_is_menu_data_read_only(self):
+        self.assertEqual(
+            re.findall(r"\bwindow\.(\w+)", MENU_JS),
+            ["DEAR_SAIGON_MENU", "DEAR_SAIGON_MENU"],
+        )
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+        self.assertIn("var cats = window.DEAR_SAIGON_MENU;", MENU_JS)
+        self.assertNotIn("window.DEAR_SAIGON_MENU =", MENU_JS)
+        self.assertNotIn("window.location", MENU_JS)
+        self.assertNotIn("window.open", MENU_JS)
+        self.assertNotIn("window.HOURS", MENU_JS)
+        self.assertNotIn("window.render", MENU_JS)
+        self.assertNotIn("window.state", MENU_JS)
+        self.assertNotIn("window.esc", MENU_JS)
+
+    def test_menu_hash_block_does_not_call_render(self):
+        hash_block = MENU_JS.split("var hash =", 1)[1].rsplit("render();", 1)[0]
+        self.assertIn("state.cat = hash;", hash_block)
+        self.assertIn(
+            "cats.some(function (c) { return c.id === hash; })",
+            hash_block,
+        )
+        self.assertNotIn("render();", hash_block)
+        self.assertNotIn("innerHTML", hash_block)
+        self.assertNotIn("state.q", hash_block)
+        self.assertNotIn("state.veg", hash_block)
+        self.assertTrue(MENU_JS.rstrip().endswith("render();\n})();"))
+
+    def test_menu_iteration_is_cats_matches_and_card_only(self):
+        self.assertEqual(MENU_JS.count(".forEach("), 3)
+        self.assertIn("cats.forEach(function (cat) {", MENU_JS)
+        self.assertEqual(
+            MENU_JS.count('chips.querySelectorAll("[data-cat]").forEach'),
+            2,
+        )
+        self.assertEqual(re.findall(r"\.filter\((\w+)\)", MENU_JS), ["matches"])
+        self.assertEqual(re.findall(r"\.map\((\w+)\)", MENU_JS), ["card"])
+        self.assertIn("var items = cat.items.filter(matches);", MENU_JS)
+        self.assertIn('html += items.map(card).join("");', MENU_JS)
+        self.assertNotIn("items.forEach", MENU_JS)
+        self.assertNotIn("tags.forEach", MENU_JS)
+        self.assertNotIn(".map(esc)", MENU_JS)
+        self.assertNotIn("JSON.parse", MENU_JS)
+        self.assertNotIn("cat.items.forEach", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
