@@ -3475,6 +3475,149 @@ class SafeFoundationTests(unittest.TestCase):
             workflow,
         )
 
+    def test_hours_iife_functions_are_exactly_the_clock_set(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"function (\w+)\(", hours),
+            [
+                "torontoNow",
+                "fmtTime",
+                "nextOpening",
+                "computeStatus",
+                "render",
+            ],
+        )
+        self.assertEqual(re.findall(r"function (\w+)\(", reveal), [])
+        self.assertEqual(re.findall(r"function (\w+)\(", nav), [])
+        self.assertNotIn("function fetch", hours)
+        self.assertNotIn("function order", hours)
+        self.assertNotIn("function pay", hours)
+        self.assertNotIn("export ", hours)
+        self.assertNotIn("module.exports", hours)
+        self.assertNotIn("window.", hours)
+
+    def test_site_constructors_are_intl_date_and_observer_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"\bnew ([A-Za-z.]+)", hours),
+            ["Intl.DateTimeFormat", "Date"],
+        )
+        self.assertEqual(
+            re.findall(r"\bnew ([A-Za-z.]+)", reveal),
+            ["IntersectionObserver"],
+        )
+        self.assertEqual(re.findall(r"\bnew ([A-Za-z.]+)", nav), [])
+        self.assertIn('new Intl.DateTimeFormat("en-US"', hours)
+        self.assertIn("formatToParts(new Date())", hours)
+        self.assertIn("new IntersectionObserver(function (entries)", reveal)
+        for banned in (
+            "XMLHttpRequest",
+            "Worker",
+            "SharedWorker",
+            "Blob",
+            "URL",
+            "Image",
+            "Function",
+            "Promise",
+            "AbortController",
+            "EventSource",
+            "WebSocket",
+            "MutationObserver",
+            "ResizeObserver",
+            "FileReader",
+        ):
+            self.assertNotIn(f"new {banned}", site_js, banned)
+
+    def test_workflows_have_no_step_conditionals_or_timeouts(self):
+        pr_safety = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        for path_name, text in (
+            ("watchdog.yml", WATCHDOG),
+            ("pr-safety.yml", pr_safety),
+        ):
+            self.assertEqual(
+                re.findall(r"^\s+if:", text, re.M),
+                [],
+                path_name,
+            )
+            for banned in (
+                "timeout-minutes:",
+                "defaults:",
+                "continue-on-error:",
+                "cancel-in-progress:",
+                "max-parallel:",
+                "fail-fast:",
+            ):
+                self.assertNotIn(banned, text, f"{path_name} {banned}")
+
+    def test_hours_parseint_calls_are_radix_ten_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"parseInt\(([^)]+)\)", hours),
+            ["map.hour, 10", "map.minute, 10"],
+        )
+        self.assertEqual(re.findall(r"parseInt\(([^)]+)\)", reveal), [])
+        self.assertEqual(re.findall(r"parseInt\(([^)]+)\)", nav), [])
+        self.assertNotIn("parseInt(map.hour)", hours)
+        self.assertNotIn("parseInt(map.minute)", hours)
+        self.assertNotIn("parseFloat", site_js)
+        self.assertNotIn("Number.parseInt", site_js)
+        self.assertNotIn("Number(map.hour)", hours)
+        self.assertNotIn("Number(map.minute)", hours)
+
+    def test_workflow_triggers_have_no_path_or_type_filters(self):
+        pr_safety = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "on:\n  pull_request:\n  workflow_dispatch:",
+            pr_safety,
+        )
+        self.assertIn(
+            "on:\n  schedule:\n    - cron: '17 13 * * *'",
+            WATCHDOG,
+        )
+        self.assertIn("workflow_dispatch: {}", WATCHDOG)
+        for path_name, text in (
+            ("watchdog.yml", WATCHDOG),
+            ("pr-safety.yml", pr_safety),
+        ):
+            for banned in (
+                "types:",
+                "paths:",
+                "paths-ignore:",
+                "branches:",
+                "branches-ignore:",
+                "tags:",
+                "tag-name:",
+            ):
+                self.assertNotIn(banned, text, f"{path_name} {banned}")
+
+    def test_watchdog_gh_verbs_are_issue_three_times(self):
+        self.assertEqual(
+            re.findall(r"\bgh (\S+)", WATCHDOG),
+            ["issue", "issue", "issue"],
+        )
+        self.assertEqual(WATCHDOG.count("gh issue list"), 1)
+        self.assertEqual(WATCHDOG.count("gh issue comment"), 1)
+        self.assertEqual(WATCHDOG.count("gh issue create"), 1)
+        self.assertNotIn("gh api", WATCHDOG)
+        self.assertNotIn("gh pr ", WATCHDOG)
+        self.assertNotIn("gh workflow", WATCHDOG)
+        self.assertNotIn("gh secret", WATCHDOG)
+        self.assertNotIn("gh run", WATCHDOG)
+        self.assertNotIn("gh auth", WATCHDOG)
+
 
 if __name__ == "__main__":
     unittest.main()

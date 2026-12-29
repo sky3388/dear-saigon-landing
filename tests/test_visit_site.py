@@ -1470,6 +1470,101 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("JSON.parse", MENU_JS)
         self.assertNotIn("cat.items.forEach", MENU_JS)
 
+    def test_menu_esc_call_sites_are_item_and_cat_fields_only(self):
+        self.assertEqual(
+            re.findall(
+                r"esc\(((?:item|cat)\.[A-Za-z]+(?:\.[A-Za-z]+\(\))?)\)",
+                MENU_JS,
+            ),
+            [
+                "item.photo",
+                "item.name",
+                "item.code",
+                "item.note",
+                "item.code.toLowerCase()",
+                "item.code",
+                "item.name",
+                "cat.id",
+                "cat.label",
+            ],
+        )
+        self.assertNotIn("esc(hash)", MENU_JS)
+        self.assertNotIn("esc(state", MENU_JS)
+        self.assertNotIn("esc(item.tags", MENU_JS)
+        self.assertNotIn("esc(item.href", MENU_JS)
+        self.assertNotIn("esc(location", MENU_JS)
+        self.assertNotIn("esc(window", MENU_JS)
+
+    def test_menu_html_concat_is_section_heading_grid_and_cards_only(self):
+        self.assertEqual(
+            re.findall(r"html \+= (.+);", MENU_JS),
+            [
+                '\'<section class="menu-section" id="\' + esc(cat.id) + \'">\'',
+                '"<h2>" + esc(cat.label) + " <span>" + items.length + "</span></h2>"',
+                '\'<div class="menu-grid">\'',
+                'items.map(card).join("")',
+                '"</div></section>"',
+            ],
+        )
+        render = MENU_JS.split("function render()", 1)[1].split("var chips", 1)[0]
+        self.assertIn('var html = "";', render)
+        self.assertIn(
+            'html = \'<p class="menu-empty">No dishes match that search. Try another word, or call us and we will help you choose.</p>\';',
+            render,
+        )
+        self.assertNotIn("html += state", MENU_JS)
+        self.assertNotIn("html += hash", MENU_JS)
+        self.assertNotIn("html += item.", MENU_JS)
+        self.assertNotIn("innerHTML +=", MENU_JS)
+
+    def test_menu_indexof_is_tags_and_search_hay_only(self):
+        self.assertEqual(
+            re.findall(r"(\w+)\.indexOf\(([^)]+)\)", MENU_JS),
+            [
+                ("tags", '"veg"'),
+                ("hay", "state.q"),
+                ("tags", '"veg"'),
+                ("tags", '"spicy"'),
+            ],
+        )
+        self.assertNotIn("indexOf(hash)", MENU_JS)
+        self.assertNotIn("indexOf(location", MENU_JS)
+        self.assertNotIn("indexOf(item.href", MENU_JS)
+        self.assertNotIn("indexOf(\"http", MENU_JS)
+        self.assertNotIn(".includes(", MENU_JS)
+        self.assertNotIn("indexOf(item.photo", MENU_JS)
+
+    def test_menu_some_and_join_are_known_id_and_cards_only(self):
+        self.assertEqual(MENU_JS.count(".some("), 1)
+        self.assertIn(
+            "cats.some(function (c) { return c.id === hash; })",
+            MENU_JS,
+        )
+        self.assertEqual(re.findall(r"\.join\(([^)]*)\)", MENU_JS), ['""'])
+        self.assertIn('items.map(card).join("")', MENU_JS)
+        self.assertNotIn("c.label === hash", MENU_JS)
+        self.assertNotIn("c.items.some", MENU_JS)
+        self.assertNotIn("tags.join", MENU_JS)
+        self.assertNotIn("item.tags.join", MENU_JS)
+        self.assertNotIn("hash.split", MENU_JS)
+        self.assertNotIn(".includes(hash)", MENU_JS)
+
+    def test_menu_replace_is_esc_and_hash_strip_only(self):
+        self.assertEqual(MENU_JS.count(".replace("), 2)
+        self.assertIn(
+            'return String(s || "").replace(/[&<>"\']/g, function (c) {',
+            MENU_JS,
+        )
+        self.assertIn(
+            'var hash = (location.hash || "").replace("#", "");',
+            MENU_JS,
+        )
+        self.assertNotIn("decodeURIComponent", MENU_JS)
+        self.assertNotIn("decodeURI(", MENU_JS)
+        self.assertNotIn("unescape(", MENU_JS)
+        self.assertNotIn(".replace(state", MENU_JS)
+        self.assertNotIn("replace(/#/g", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
