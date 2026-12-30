@@ -3618,6 +3618,111 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("gh run", WATCHDOG)
         self.assertNotIn("gh auth", WATCHDOG)
 
+    def test_hours_modulo_ops_are_clock_wrap_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"[\w)] % (\d+)", hours),
+            ["24", "12", "7"],
+        )
+        self.assertIn("(parseInt(map.hour, 10) % 24)", hours)
+        self.assertIn("var h = hour24 % 12;", hours)
+        self.assertIn("var d = (now.day + i) % 7;", hours)
+        self.assertEqual(re.findall(r"[\w)] % (\d+)", reveal), [])
+        self.assertEqual(re.findall(r"[\w)] % (\d+)", nav), [])
+        self.assertNotIn("% 10", hours)
+        self.assertNotIn("% 100", hours)
+        self.assertNotIn("% 60", hours)
+
+    def test_workflow_expressions_are_token_and_base_ref_only(self):
+        pr_safety = (ROOT / ".github" / "workflows" / "pr-safety.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(
+            re.findall(r"\$\{\{\s*([^}]+?)\s*\}\}", WATCHDOG),
+            ["github.token"],
+        )
+        self.assertEqual(
+            re.findall(r"\$\{\{\s*([^}]+?)\s*\}\}", pr_safety),
+            ["github.base_ref"],
+        )
+        for path_name, text in (
+            ("watchdog.yml", WATCHDOG),
+            ("pr-safety.yml", pr_safety),
+        ):
+            for banned in (
+                "github.event",
+                "GITHUB_EVENT_PATH",
+                "secrets.",
+                "github.head_ref",
+                "github.ref",
+                "github.actor",
+                "github.sha",
+            ):
+                self.assertNotIn(banned, text, f"{path_name} {banned}")
+
+    def test_site_classlist_methods_are_isolated_per_iife(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r"classList\.(\w+)", hours), ["remove", "add"])
+        self.assertEqual(re.findall(r"classList\.(\w+)", reveal), ["add", "add"])
+        self.assertEqual(re.findall(r"classList\.(\w+)", nav), ["toggle"])
+        self.assertIn('el.classList.remove("is-open", "is-closed")', hours)
+        self.assertIn('e.classList.add("in")', reveal)
+        self.assertIn('bar.classList.toggle("is-open")', nav)
+        self.assertNotIn("classList.replace", site_js)
+        self.assertNotIn("classList.contains", site_js)
+        self.assertNotIn("className =", site_js)
+
+    def test_hours_minute_math_is_times_sixty_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r"\* (\d+)", hours), ["60"] * 5)
+        self.assertEqual(re.findall(r"\* (\d+)", reveal), ["70"])
+        self.assertEqual(re.findall(r"\* (\d+)", nav), [])
+        self.assertIn("(parseInt(map.hour, 10) % 24) * 60", hours)
+        self.assertIn("today[0] * 60", hours)
+        self.assertIn("today[1] * 60", hours)
+        self.assertIn('Math.min(group, 6) * 70 + "ms"', reveal)
+        self.assertNotIn("* 1000", site_js)
+        self.assertNotIn("* 24", site_js)
+
+    def test_hours_iife_toplevel_vars_are_schedule_tables_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r"^  var (\w+)", hours, re.M), ["HOURS", "DAY_NAMES"])
+        self.assertEqual(re.findall(r"^  var (\w+)", reveal, re.M), ["els", "io"])
+        self.assertEqual(re.findall(r"^  var (\w+)", nav, re.M), ["bar", "btn"])
+        self.assertNotIn("var PRICE", site_js)
+        self.assertNotIn("var MENU", site_js)
+        self.assertNotIn("var TOKEN", site_js)
+        self.assertNotIn("var ORDER", site_js)
+
+    def test_reveal_observer_option_keys_are_threshold_and_root_margin(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        _, reveal, _ = re.findall(r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S)
+        opts = re.findall(r"\}, \{ ([^}]+) \}\)", reveal)
+        self.assertEqual(
+            opts,
+            ['threshold: 0.14, rootMargin: "0px 0px -8% 0px"'],
+        )
+        self.assertEqual(
+            re.findall(r"(\w+):", opts[0]),
+            ["threshold", "rootMargin"],
+        )
+        self.assertNotIn("root:", reveal)
+        self.assertNotIn("delay:", reveal)
+        self.assertNotIn("trackVisibility", reveal)
+        self.assertNotIn("rootMargin: \"1000px\"", reveal)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1565,6 +1565,77 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn(".replace(state", MENU_JS)
         self.assertNotIn("replace(/#/g", MENU_JS)
 
+    def test_menu_functions_are_exactly_the_render_set(self):
+        self.assertEqual(
+            re.findall(r"function (\w+)\(", MENU_JS),
+            ["esc", "matches", "card", "render"],
+        )
+        self.assertIn("function esc(s)", MENU_JS)
+        self.assertIn("function matches(item)", MENU_JS)
+        self.assertIn("function card(item)", MENU_JS)
+        self.assertIn("function render()", MENU_JS)
+        self.assertNotIn("function fetch", MENU_JS)
+        self.assertNotIn("function order", MENU_JS)
+        self.assertNotIn("function pay", MENU_JS)
+        self.assertNotIn("function checkout", MENU_JS)
+        self.assertNotIn("export ", MENU_JS)
+        self.assertNotIn("module.exports", MENU_JS)
+
+    def test_menu_has_no_constructors_or_numeric_parsers(self):
+        self.assertEqual(re.findall(r"\bnew ([A-Za-z.]+)", MENU_JS), [])
+        self.assertNotIn("parseInt", MENU_JS)
+        self.assertNotIn("parseFloat", MENU_JS)
+        self.assertNotIn("Number.parseInt", MENU_JS)
+        self.assertNotIn("Number(", MENU_JS)
+        for banned in (
+            "XMLHttpRequest",
+            "Worker",
+            "Blob",
+            "WebSocket",
+            "Image",
+            "Function",
+            "Promise",
+            "Date",
+            "Intl",
+        ):
+            self.assertNotIn(f"new {banned}", MENU_JS, banned)
+            self.assertNotIn(banned, MENU_JS, banned)
+
+    def test_menu_tolowercase_is_search_hay_and_code_id_only(self):
+        self.assertEqual(MENU_JS.count(".toLowerCase()"), 3)
+        self.assertIn(
+            'var hay = (item.code + " " + item.name + " " + (item.note || "")).toLowerCase();',
+            MENU_JS,
+        )
+        self.assertIn("search.value.trim().toLowerCase()", MENU_JS)
+        self.assertIn("esc(item.code.toLowerCase())", MENU_JS)
+        self.assertNotIn("hash.toLowerCase", MENU_JS)
+        self.assertNotIn("item.name.toLowerCase", MENU_JS)
+        self.assertNotIn("location.hash.toLowerCase", MENU_JS)
+        self.assertNotIn("item.photo.toLowerCase", MENU_JS)
+        self.assertNotIn("cat.id.toLowerCase", MENU_JS)
+
+    def test_menu_trim_is_search_input_only(self):
+        self.assertEqual(MENU_JS.count(".trim("), 1)
+        self.assertIn("state.q = search.value.trim().toLowerCase();", MENU_JS)
+        self.assertNotIn("hash.trim", MENU_JS)
+        self.assertNotIn("item.name.trim", MENU_JS)
+        self.assertNotIn("item.note.trim", MENU_JS)
+        self.assertNotIn("cat.id.trim", MENU_JS)
+        self.assertNotIn("search.value.toLowerCase().trim()", MENU_JS)
+        self.assertNotIn(".trimStart(", MENU_JS)
+        self.assertNotIn(".trimEnd(", MENU_JS)
+
+    def test_menu_string_coercion_is_esc_only(self):
+        self.assertEqual(MENU_JS.count("String("), 1)
+        self.assertIn('return String(s || "").replace(/[&<>"\']/g, function (c) {', MENU_JS)
+        self.assertNotIn("String(hash)", MENU_JS)
+        self.assertNotIn("String(item", MENU_JS)
+        self.assertNotIn("String(state", MENU_JS)
+        self.assertNotIn("new String", MENU_JS)
+        self.assertNotIn("toString(", MENU_JS)
+        self.assertNotIn("JSON.stringify", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
