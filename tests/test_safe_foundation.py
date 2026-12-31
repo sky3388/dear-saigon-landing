@@ -3723,6 +3723,197 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("trackVisibility", reveal)
         self.assertNotIn("rootMargin: \"1000px\"", reveal)
 
+    def test_hours_comparisons_are_clock_window_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"(>=|<=|===|!==|==|!=|(?<![<>=!])<(?![<>=])|(?<![<>=!])>(?![<>=]))", hours),
+            [">=", "===", "<", "<=", "===", ">=", "<", "<="],
+        )
+        self.assertIn("var ampm = hour24 >= 12 ? \"pm\" : \"am\";", hours)
+        self.assertIn("if (h === 0) h = 12;", hours)
+        self.assertIn("now.minutes < today[0] * 60", hours)
+        self.assertIn("for (var i = 1; i <= 7; i++)", hours)
+        self.assertIn("i === 1 ? \"tomorrow\"", hours)
+        self.assertIn(
+            "now.minutes >= today[0] * 60 && now.minutes < today[1] * 60",
+            hours,
+        )
+        self.assertIn("if (minsLeft <= 60)", hours)
+        self.assertEqual(
+            re.findall(r"(>=|<=|===|!==|==|!=|(?<![<>=!])<(?![<>=])|(?<![<>=!])>(?![<>=]))", reveal),
+            [],
+        )
+        self.assertEqual(
+            re.findall(r"(>=|<=|===|!==|==|!=|(?<![<>=!])<(?![<>=])|(?<![<>=!])>(?![<>=]))", nav),
+            [],
+        )
+        self.assertNotIn("now.minutes <= today[1]", hours)
+        self.assertNotIn("minsLeft < 0", hours)
+        self.assertNotIn("==", hours.replace("===", "").replace("!==", ""))
+
+    def test_hours_ternaries_are_clock_copy_and_open_class(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(hours.count(" ? "), 3)
+        self.assertEqual(reveal.count(" ? "), 1)
+        self.assertEqual(nav.count(" ? "), 1)
+        self.assertIn('hour24 >= 12 ? "pm" : "am"', hours)
+        self.assertIn('i === 1 ? "tomorrow" : DAY_NAMES[d]', hours)
+        self.assertIn('s.open ? "is-open" : "is-closed"', hours)
+        self.assertIn(
+            "el.parentElement ? Array.prototype.indexOf.call(el.parentElement.children, el) : 0",
+            reveal,
+        )
+        self.assertIn('open ? "true" : "false"', nav)
+        self.assertNotIn('s.open ? "is-closed"', hours)
+        self.assertNotIn('hour24 >= 12 ? "am"', hours)
+        self.assertNotIn('i === 1 ? DAY_NAMES', hours)
+
+    def test_hours_logical_and_requires_a_todays_window(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(hours.count("&&"), 3)
+        self.assertEqual(reveal.count("&&"), 0)
+        self.assertEqual(nav.count("&&"), 0)
+        self.assertIn(
+            'if (today && now.minutes < today[0] * 60) return "today " + fmtTime(today[0]);',
+            hours,
+        )
+        self.assertIn(
+            "if (today && now.minutes >= today[0] * 60 && now.minutes < today[1] * 60)",
+            hours,
+        )
+        self.assertNotIn("today ||", hours)
+        self.assertNotIn("HOURS[now.day] ||", hours)
+        self.assertNotIn("&& true", hours)
+        self.assertNotIn("|| [11, 21]", hours)
+
+    def test_site_logical_or_is_fail_open_and_nav_guard_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(hours.count("||"), 0)
+        self.assertEqual(reveal.count("||"), 1)
+        self.assertEqual(nav.count("||"), 1)
+        self.assertIn(
+            'if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches)',
+            reveal,
+        )
+        self.assertIn("if (!bar || !btn) return;", nav)
+        self.assertNotIn("today ||", hours)
+        self.assertNotIn("s.open ||", hours)
+        self.assertNotIn("|| true", site_js)
+        self.assertNotIn("|| false", site_js)
+        self.assertNotIn("|| []", site_js)
+
+    def test_hours_plus_ops_are_minutes_and_status_copy(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(len(re.findall(r" \+ ", hours)), 9)
+        self.assertEqual(re.findall(r" \+ ", reveal), [" + "])
+        self.assertEqual(re.findall(r" \+ ", nav), [])
+        self.assertIn(
+            "minutes: (parseInt(map.hour, 10) % 24) * 60 + parseInt(map.minute, 10)",
+            hours,
+        )
+        self.assertIn("return h + ampm;", hours)
+        self.assertIn('return "today " + fmtTime(today[0]);', hours)
+        self.assertIn("var d = (now.day + i) % 7;", hours)
+        self.assertIn('return label + " " + fmtTime(HOURS[d][0]);', hours)
+        self.assertIn('"Open now · closes " + fmtTime(today[1])', hours)
+        self.assertIn('"Open now · until " + fmtTime(today[1])', hours)
+        self.assertIn('"Closed — opens " + nextOpening(now)', hours)
+        self.assertIn('Math.min(group, 6) * 70 + "ms"', reveal)
+        self.assertEqual(hours.count(" - "), 1)
+        self.assertIn("var minsLeft = today[1] * 60 - now.minutes;", hours)
+        self.assertNotIn("now.minutes - today", hours)
+        self.assertNotIn("+ price", site_js)
+        self.assertEqual(site_js.count("++"), 1)
+        self.assertIn("i++)", hours)
+        self.assertNotIn("++now", site_js)
+        self.assertNotIn("minutes++", site_js)
+
+    def test_hours_for_loop_is_week_search_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(
+            re.findall(r"for \([^)]*\)", hours),
+            ["for (var i = 1; i <= 7; i++)"],
+        )
+        self.assertEqual(re.findall(r"for \([^)]*\)", reveal), [])
+        self.assertEqual(re.findall(r"for \([^)]*\)", nav), [])
+        self.assertIn("for (var i = 1; i <= 7; i++) {", hours)
+        self.assertIn("var d = (now.day + i) % 7;", hours)
+        self.assertIn("if (HOURS[d]) {", hours)
+        self.assertNotIn("for (var i = 0;", hours)
+        self.assertNotIn("i < 7", hours)
+        self.assertNotIn("i < 6", hours)
+        self.assertNotIn("while (", site_js)
+        self.assertNotIn("do {", site_js)
+
+    def test_watchdog_shell_commands_are_the_read_only_set(self):
+        run_script = WATCHDOG.split("run: |", 1)[1]
+        self.assertEqual(
+            re.findall(
+                r"\b(curl|wget|nc|ncat|ssh|scp|eval|python3|gh|grep|git|pip|npm|node|bash)\b",
+                run_script,
+            ),
+            [
+                "curl",
+                "grep",
+                "python3",
+                "grep",
+                "grep",
+                "grep",
+                "grep",
+                "grep",
+                "gh",
+                "gh",
+                "gh",
+            ],
+        )
+        self.assertIn(
+            'code=$(curl -s -o /tmp/p.html -w "%{http_code}" -L "$SITE" || echo 000)',
+            run_script,
+        )
+        self.assertIn(
+            'python3 -c "import socket,sys; socket.gethostbyname(\'$DOMAIN\')"',
+            run_script,
+        )
+        self.assertNotIn("wget", WATCHDOG)
+        self.assertNotIn("curl -X", WATCHDOG)
+        self.assertNotIn("eval ", WATCHDOG)
+        self.assertNotIn("source ", WATCHDOG)
+        self.assertNotIn("$(curl", WATCHDOG.replace('code=$(curl', ""))
+
+    def test_public_markup_has_no_inline_event_handlers(self):
+        pages = {
+            "index.html": HTML,
+            "menu.html": (ROOT / "menu.html").read_text(encoding="utf-8"),
+            "phone-ai.html": (ROOT / "phone-ai.html").read_text(encoding="utf-8"),
+        }
+        for name, html in pages.items():
+            self.assertIsNone(
+                re.search(r"<[^>]*\son[A-Za-z]+\s*=", html),
+                f"{name} has an inline event handler",
+            )
+            self.assertNotIn("javascript:", html.lower(), name)
+            self.assertNotIn("vbscript:", html.lower(), name)
+            self.assertNotIn("data:text/html", html.lower(), name)
+            self.assertNotIn("srcdoc=", html.lower(), name)
+
 
 if __name__ == "__main__":
     unittest.main()

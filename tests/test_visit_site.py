@@ -1636,6 +1636,65 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("toString(", MENU_JS)
         self.assertNotIn("JSON.stringify", MENU_JS)
 
+    def test_menu_regex_is_esc_charset_only(self):
+        self.assertEqual(MENU_JS.count(".replace(/"), 1)
+        self.assertIn(
+            'return String(s || "").replace(/[&<>"\']/g, function (c) {',
+            MENU_JS,
+        )
+        self.assertEqual(
+            re.findall(r"replace\(/([^/]+)/(\w*)", MENU_JS),
+            [('[&<>"\']', "g")],
+        )
+        self.assertNotIn("new RegExp", MENU_JS)
+        self.assertNotIn("RegExp(", MENU_JS)
+        self.assertNotIn(".match(", MENU_JS)
+        self.assertNotIn(".search(", MENU_JS)
+        self.assertNotIn(".split(/", MENU_JS)
+        self.assertNotIn("replace(/#/", MENU_JS)
+        self.assertNotIn("replace(/</g", MENU_JS)
+
+    def test_menu_or_fallbacks_are_empty_string_only(self):
+        self.assertEqual(MENU_JS.count("||"), 4)
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+        self.assertIn('return String(s || "").replace(/[&<>"\']/g, function (c) {', MENU_JS)
+        self.assertIn(
+            'var hay = (item.code + " " + item.name + " " + (item.note || "")).toLowerCase();',
+            MENU_JS,
+        )
+        self.assertIn(
+            'var hash = (location.hash || "").replace("#", "");',
+            MENU_JS,
+        )
+        self.assertNotIn("|| item.name", MENU_JS)
+        self.assertNotIn("|| item.href", MENU_JS)
+        self.assertNotIn("|| item.photo", MENU_JS)
+        self.assertNotIn("|| []", MENU_JS)
+        self.assertNotIn("|| true", MENU_JS)
+        self.assertNotIn("s || s", MENU_JS)
+
+    def test_menu_has_no_template_literals_arrows_or_modules(self):
+        self.assertNotIn("`", MENU_JS)
+        self.assertNotIn("=>", MENU_JS)
+        self.assertNotIn("${", MENU_JS)
+        for banned in (
+            "let ",
+            "const ",
+            "class ",
+            "async ",
+            "await ",
+            "import ",
+            "export ",
+            "yield ",
+            "eval(",
+            "Function(",
+            "with (",
+        ):
+            self.assertNotIn(banned, MENU_JS, banned)
+        self.assertNotIn("while (", MENU_JS)
+        self.assertNotIn("for (", MENU_JS)
+        self.assertIn("(function () {", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()
