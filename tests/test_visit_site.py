@@ -1695,6 +1695,149 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("for (", MENU_JS)
         self.assertIn("(function () {", MENU_JS)
 
+    def test_menu_comparisons_are_category_tag_and_hash_only(self):
+        self.assertEqual(MENU_JS.count("==="), 5)
+        self.assertEqual(MENU_JS.count("!=="), 5)
+        loose = MENU_JS.replace("===", "").replace("!==", "")
+        self.assertNotIn("==", loose)
+        self.assertNotIn("!=", loose)
+        self.assertIn(
+            'if (state.veg && item.tags.indexOf("veg") === -1) return false;',
+            MENU_JS,
+        )
+        self.assertIn("return hay.indexOf(state.q) !== -1;", MENU_JS)
+        self.assertIn(
+            'if (item.tags.indexOf("veg") !== -1) tags += \'<span class="tag tag-veg">Vegetarian</span>\';',
+            MENU_JS,
+        )
+        self.assertIn(
+            'if (item.tags.indexOf("spicy") !== -1) tags += \'<span class="tag tag-spicy">Spicy</span>\';',
+            MENU_JS,
+        )
+        self.assertIn(
+            'if (state.cat !== "all" && state.cat !== cat.id) return;',
+            MENU_JS,
+        )
+        self.assertIn('el.setAttribute("aria-pressed", el === btn ? "true" : "false");', MENU_JS)
+        self.assertIn('el.classList.toggle("is-on", el === btn);', MENU_JS)
+        self.assertIn(
+            "if (hash && cats.some(function (c) { return c.id === hash; })) {",
+            MENU_JS,
+        )
+        self.assertIn('var on = el.getAttribute("data-cat") === hash;', MENU_JS)
+        self.assertNotIn("== hash", loose)
+        self.assertNotIn("c.label === hash", MENU_JS)
+        self.assertNotIn("item.photo ===", MENU_JS)
+        self.assertNotIn("item.price", MENU_JS)
+
+    def test_menu_ternaries_are_photo_note_and_aria_only(self):
+        self.assertEqual(MENU_JS.count(" ? "), 5)
+        self.assertIn(
+            '? \'<div class="dish-photo"><img src="\' + esc(item.photo) + \'" alt="\' + esc(item.name) + \'" loading="lazy" width="1200" height="900" /></div>\'',
+            MENU_JS,
+        )
+        self.assertIn(
+            ': \'<div class="dish-photo no-photo" aria-hidden="true"><span>\' + esc(item.code) + "</span></div>";',
+            MENU_JS,
+        )
+        self.assertIn(
+            'var note = item.note ? \'<p class="dish-note">\' + esc(item.note) + "</p>" : "";',
+            MENU_JS,
+        )
+        self.assertIn('el === btn ? "true" : "false"', MENU_JS)
+        self.assertIn('state.veg ? "true" : "false"', MENU_JS)
+        self.assertIn('on ? "true" : "false"', MENU_JS)
+        self.assertNotIn('? "false"', MENU_JS)
+        self.assertNotIn("item.price ?", MENU_JS)
+        self.assertNotIn("item.href ?", MENU_JS)
+        self.assertNotIn("hash ?", MENU_JS)
+
+    def test_menu_logical_and_is_veg_hash_and_category_gates_only(self):
+        self.assertEqual(MENU_JS.count("&&"), 3)
+        self.assertIn(
+            'if (state.veg && item.tags.indexOf("veg") === -1) return false;',
+            MENU_JS,
+        )
+        self.assertIn(
+            'if (state.cat !== "all" && state.cat !== cat.id) return;',
+            MENU_JS,
+        )
+        self.assertIn(
+            "if (hash && cats.some(function (c) { return c.id === hash; })) {",
+            MENU_JS,
+        )
+        self.assertNotIn("item.photo &&", MENU_JS)
+        self.assertNotIn("item.href &&", MENU_JS)
+        self.assertNotIn("&& item.price", MENU_JS)
+        self.assertNotIn("hash || cats", MENU_JS)
+        self.assertNotIn("|| hash", MENU_JS)
+        self.assertNotIn("state.cat ||", MENU_JS)
+        self.assertNotIn("&& true", MENU_JS)
+
+    def test_menu_plus_equals_are_tags_shown_and_section_html_only(self):
+        self.assertEqual(
+            re.findall(r"(\w+) \+=", MENU_JS),
+            ["tags", "tags", "shown", "html", "html", "html", "html", "html"],
+        )
+        self.assertIn(
+            'if (item.tags.indexOf("veg") !== -1) tags += \'<span class="tag tag-veg">Vegetarian</span>\';',
+            MENU_JS,
+        )
+        self.assertIn(
+            'if (item.tags.indexOf("spicy") !== -1) tags += \'<span class="tag tag-spicy">Spicy</span>\';',
+            MENU_JS,
+        )
+        self.assertIn("shown += items.length;", MENU_JS)
+        self.assertIn(
+            'html += \'<section class="menu-section" id="\' + esc(cat.id) + \'">\';',
+            MENU_JS,
+        )
+        self.assertIn(
+            'html += "<h2>" + esc(cat.label) + " <span>" + items.length + "</span></h2>";',
+            MENU_JS,
+        )
+        self.assertIn("html += '<div class=\"menu-grid\">';", MENU_JS)
+        self.assertIn('html += items.map(card).join("");', MENU_JS)
+        self.assertIn('html += "</div></section>";', MENU_JS)
+        self.assertNotIn("innerHTML +=", MENU_JS)
+        self.assertNotIn("state.q +=", MENU_JS)
+        self.assertNotIn("hash +=", MENU_JS)
+        self.assertNotIn("html += item.", MENU_JS)
+        self.assertNotIn("html += hash", MENU_JS)
+        self.assertNotIn("++", MENU_JS)
+
+    def test_menu_negation_is_boot_empty_and_control_guards_only(self):
+        self.assertEqual(MENU_JS.count("if (!"), 5)
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+        self.assertIn("if (!state.q) return true;", MENU_JS)
+        self.assertIn("if (!items.length) return;", MENU_JS)
+        self.assertIn("if (!shown) {", MENU_JS)
+        self.assertIn("if (!btn) return;", MENU_JS)
+        self.assertIn("state.veg = !state.veg;", MENU_JS)
+        self.assertNotIn("if (!hash)", MENU_JS)
+        self.assertNotIn("if (!item)", MENU_JS)
+        self.assertNotIn("if (!item.", MENU_JS)
+        self.assertNotIn("if (!cats)", MENU_JS)
+        self.assertNotIn("if (!chips)", MENU_JS)
+        self.assertNotIn("if (!search)", MENU_JS)
+        self.assertNotIn("if (!state.cat)", MENU_JS)
+
+    def test_menu_has_no_bitwise_void_typeof_or_delete(self):
+        self.assertNotIn("typeof ", MENU_JS)
+        self.assertNotIn("instanceof", MENU_JS)
+        self.assertNotIn("void ", MENU_JS)
+        self.assertNotIn("delete ", MENU_JS)
+        self.assertNotIn("<<", MENU_JS)
+        self.assertNotIn(">>", MENU_JS)
+        self.assertNotIn(" & ", MENU_JS)
+        self.assertNotIn(" | ", MENU_JS)
+        self.assertNotIn(" ^ ", MENU_JS)
+        self.assertNotIn("&=", MENU_JS)
+        self.assertNotIn("|=", MENU_JS)
+        self.assertNotIn("^=", MENU_JS)
+        self.assertNotIn("~", MENU_JS)
+        self.assertNotIn(" in ", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

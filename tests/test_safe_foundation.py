@@ -3914,6 +3914,107 @@ class SafeFoundationTests(unittest.TestCase):
             self.assertNotIn("data:text/html", html.lower(), name)
             self.assertNotIn("srcdoc=", html.lower(), name)
 
+    def test_site_in_operator_is_intersection_observer_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r" in ", hours), [])
+        self.assertEqual(re.findall(r" in ", reveal), [" in "])
+        self.assertEqual(re.findall(r" in ", nav), [])
+        self.assertIn(
+            'if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches)',
+            reveal,
+        )
+        self.assertNotIn('"PaymentRequest" in window', site_js)
+        self.assertNotIn('"localStorage" in window', site_js)
+        self.assertNotIn('"fetch" in window', site_js)
+        self.assertNotIn(" in document", site_js)
+        self.assertNotIn(" in el", site_js)
+
+    def test_site_has_no_bitwise_void_typeof_or_delete(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        no_logic = site_js.replace("&&", "").replace("||", "")
+        self.assertNotIn("typeof ", site_js)
+        self.assertNotIn("instanceof", site_js)
+        self.assertNotIn("void ", site_js)
+        self.assertNotIn("delete ", site_js)
+        self.assertNotIn("<<", site_js)
+        self.assertNotIn(">>", site_js)
+        self.assertNotIn("&", no_logic)
+        self.assertNotIn("|", no_logic)
+        self.assertNotIn("^", no_logic)
+        self.assertNotIn("~", no_logic)
+        self.assertEqual(hours.count("&&"), 3)
+        self.assertEqual(reveal.count("||"), 1)
+        self.assertEqual(nav.count("||"), 1)
+
+    def test_hours_status_copy_literals_are_the_fail_closed_set(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertIn('return "today " + fmtTime(today[0]);', hours)
+        self.assertIn('i === 1 ? "tomorrow" : DAY_NAMES[d]', hours)
+        self.assertIn('return "soon";', hours)
+        self.assertIn(
+            'if (minsLeft <= 60) return { open: true, text: "Open now · closes " + fmtTime(today[1]) };',
+            hours,
+        )
+        self.assertIn(
+            'return { open: true, text: "Open now · until " + fmtTime(today[1]) };',
+            hours,
+        )
+        self.assertIn(
+            'return { open: false, text: "Closed — opens " + nextOpening(now) };',
+            hours,
+        )
+        self.assertNotIn("Order now", hours)
+        self.assertNotIn("Ready in", hours)
+        self.assertNotIn("Checkout", hours)
+        self.assertNotIn("Open 24", hours)
+        self.assertNotIn("always open", hours.lower())
+        self.assertNotIn("Open now", reveal)
+        self.assertNotIn("Closed —", nav)
+
+    def test_reveal_indexof_is_parent_children_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(site_js.count("Array.prototype"), 1)
+        self.assertEqual(reveal.count("indexOf"), 1)
+        self.assertEqual(hours.count("indexOf"), 0)
+        self.assertEqual(nav.count("indexOf"), 0)
+        self.assertIn(
+            "var group = el.parentElement ? Array.prototype.indexOf.call(el.parentElement.children, el) : 0;",
+            reveal,
+        )
+        self.assertNotIn("Array.from", site_js)
+        self.assertNotIn("Array.isArray", site_js)
+        self.assertNotIn("indexOf.call(document", site_js)
+        self.assertNotIn("indexOf(hash", site_js)
+        self.assertNotIn(".includes(", site_js)
+
+    def test_site_math_is_stagger_min_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(re.findall(r"Math\.(\w+)", site_js), ["min"])
+        self.assertIn('el.style.transitionDelay = Math.min(group, 6) * 70 + "ms";', reveal)
+        self.assertEqual(re.findall(r"Math\.", hours), [])
+        self.assertEqual(re.findall(r"Math\.", nav), [])
+        self.assertNotIn("Math.max", site_js)
+        self.assertNotIn("Math.random", site_js)
+        self.assertNotIn("Math.floor", site_js)
+        self.assertNotIn("Math.round", site_js)
+        self.assertNotIn("Math.min(group, 12)", site_js)
+        self.assertNotIn("* 1000", site_js)
+
 
 if __name__ == "__main__":
     unittest.main()
