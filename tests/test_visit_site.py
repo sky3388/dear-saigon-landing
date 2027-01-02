@@ -1838,6 +1838,146 @@ class VisitOnlySiteTests(unittest.TestCase):
         self.assertNotIn("~", MENU_JS)
         self.assertNotIn(" in ", MENU_JS)
 
+    def test_menu_has_no_try_catch_throw_or_debugger(self):
+        self.assertNotIn("try {", MENU_JS)
+        self.assertNotIn("try{", MENU_JS)
+        self.assertNotIn("catch (", MENU_JS)
+        self.assertNotIn("catch(", MENU_JS)
+        self.assertNotIn("throw ", MENU_JS)
+        self.assertNotIn("debugger", MENU_JS)
+        self.assertNotIn("finally {", MENU_JS)
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+        self.assertIn("if (!btn) return;", MENU_JS)
+        self.assertIn("if (!items.length) return;", MENU_JS)
+        self.assertNotIn("catch (e)", MENU_JS)
+
+    def test_menu_has_no_this_arguments_or_prototype_writes(self):
+        self.assertNotIn("this.", MENU_JS)
+        self.assertNotIn("this[", MENU_JS)
+        self.assertNotIn("arguments", MENU_JS)
+        self.assertNotIn("__proto__", MENU_JS)
+        self.assertNotIn("prototype", MENU_JS)
+        self.assertNotIn("Object.setPrototypeOf", MENU_JS)
+        self.assertNotIn("Object.assign", MENU_JS)
+        self.assertNotIn("Object.defineProperty", MENU_JS)
+        self.assertNotIn("Reflect.", MENU_JS)
+        self.assertNotIn("Proxy(", MENU_JS)
+        self.assertNotIn("window.DEAR_SAIGON_MENU =", MENU_JS)
+        self.assertIn("window.DEAR_SAIGON_MENU", MENU_JS)
+
+    def test_menu_item_property_reads_are_exactly_the_allowlisted_fields(self):
+        self.assertEqual(
+            re.findall(r"item\.(\w+)", MENU_JS),
+            [
+                "tags",
+                "code",
+                "name",
+                "note",
+                "photo",
+                "photo",
+                "name",
+                "code",
+                "tags",
+                "tags",
+                "note",
+                "note",
+                "code",
+                "code",
+                "name",
+            ],
+        )
+        self.assertEqual(
+            set(re.findall(r"item\.(\w+)", MENU_JS)),
+            {"tags", "code", "name", "note", "photo"},
+        )
+        for banned in (
+            "item.price",
+            "item.href",
+            "item.url",
+            "item.src",
+            "item.html",
+            "item.onclick",
+            "item.sku",
+            "item.innerHTML",
+            "item.description",
+        ):
+            self.assertNotIn(banned, MENU_JS, banned)
+        self.assertIn('item.tags.indexOf("veg")', MENU_JS)
+        self.assertIn("esc(item.photo)", MENU_JS)
+        self.assertIn("esc(item.name)", MENU_JS)
+        self.assertIn("esc(item.code)", MENU_JS)
+        self.assertIn("esc(item.note)", MENU_JS)
+
+    def test_menu_cat_property_reads_are_exactly_id_label_and_items(self):
+        self.assertEqual(
+            re.findall(r"cat\.(\w+)", MENU_JS),
+            ["id", "items", "id", "label"],
+        )
+        self.assertIn("state.cat !== cat.id", MENU_JS)
+        self.assertIn("var items = cat.items.filter(matches);", MENU_JS)
+        self.assertIn("esc(cat.id)", MENU_JS)
+        self.assertIn("esc(cat.label)", MENU_JS)
+        self.assertNotIn("cat.price", MENU_JS)
+        self.assertNotIn("cat.href", MENU_JS)
+        self.assertNotIn("cat.url", MENU_JS)
+        self.assertNotIn("cat.html", MENU_JS)
+        self.assertNotIn("cat.items.map", MENU_JS)
+        self.assertNotIn("cat.label.toLowerCase", MENU_JS)
+
+    def test_menu_state_property_reads_are_exactly_cat_q_veg(self):
+        self.assertEqual(
+            re.findall(r"state\.(\w+)", MENU_JS),
+            [
+                "veg",
+                "q",
+                "q",
+                "cat",
+                "cat",
+                "cat",
+                "q",
+                "veg",
+                "veg",
+                "veg",
+                "veg",
+                "cat",
+            ],
+        )
+        self.assertEqual(set(re.findall(r"state\.(\w+)", MENU_JS)), {"cat", "q", "veg"})
+        self.assertIn('var state = { cat: "all", q: "", veg: false };', MENU_JS)
+        self.assertNotIn("state.price", MENU_JS)
+        self.assertNotIn("state.hash", MENU_JS)
+        self.assertNotIn("state.href", MENU_JS)
+        self.assertNotIn("state.html", MENU_JS)
+        self.assertNotIn("state.token", MENU_JS)
+
+    def test_menu_returns_are_escape_match_and_markup_only(self):
+        self.assertEqual(MENU_JS.count("return "), 7)
+        self.assertEqual(MENU_JS.count("return;"), 4)
+        self.assertIn(
+            'return String(s || "").replace(/[&<>"\']/g, function (c) {',
+            MENU_JS,
+        )
+        self.assertIn('return ({ "&": "&amp;"', MENU_JS)
+        self.assertIn("return false;", MENU_JS)
+        self.assertIn("return true;", MENU_JS)
+        self.assertIn("return hay.indexOf(state.q) !== -1;", MENU_JS)
+        self.assertIn("return c.id === hash;", MENU_JS)
+        self.assertIn(
+            '\'<article class="dish" id="\' + esc(item.code.toLowerCase()) + \'">\'',
+            MENU_JS,
+        )
+        self.assertIn("if (!root || !window.DEAR_SAIGON_MENU) return;", MENU_JS)
+        self.assertIn(
+            'if (state.cat !== "all" && state.cat !== cat.id) return;',
+            MENU_JS,
+        )
+        self.assertIn("if (!items.length) return;", MENU_JS)
+        self.assertIn("if (!btn) return;", MENU_JS)
+        self.assertNotIn("return item.price", MENU_JS)
+        self.assertNotIn("return fetch", MENU_JS)
+        self.assertNotIn("return location", MENU_JS)
+        self.assertNotIn("return item.html", MENU_JS)
+
 
 if __name__ == "__main__":
     unittest.main()

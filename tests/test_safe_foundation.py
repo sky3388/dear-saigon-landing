@@ -4015,6 +4015,136 @@ class SafeFoundationTests(unittest.TestCase):
         self.assertNotIn("Math.min(group, 12)", site_js)
         self.assertNotIn("* 1000", site_js)
 
+    def test_site_has_no_template_literals_arrows_or_modules(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertNotIn("`", site_js)
+        self.assertNotIn("=>", site_js)
+        self.assertNotIn("${", site_js)
+        for banned in (
+            "let ",
+            "const ",
+            "class ",
+            "async ",
+            "await ",
+            "import ",
+            "export ",
+            "yield ",
+            "eval(",
+            "Function(",
+            "with (",
+        ):
+            self.assertNotIn(banned, site_js, banned)
+        self.assertEqual(site_js.count("(function () {"), 3)
+        self.assertNotIn("fetch(", site_js)
+
+    def test_site_has_no_try_catch_throw_or_debugger(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        for blob, name in ((hours, "hours"), (reveal, "reveal"), (nav, "nav")):
+            self.assertNotIn("try {", blob, name)
+            self.assertNotIn("try{", blob, name)
+            self.assertNotIn("catch (", blob, name)
+            self.assertNotIn("catch(", blob, name)
+            self.assertNotIn("throw ", blob, name)
+            self.assertNotIn("debugger", blob, name)
+        self.assertIn("if (!bar || !btn) return;", nav)
+        self.assertIn(
+            'if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches)',
+            reveal,
+        )
+        self.assertNotIn("catch (e) {", site_js)
+        self.assertNotIn("finally {", site_js)
+
+    def test_site_has_no_this_arguments_or_prototype_writes(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        self.assertNotIn("this.", site_js)
+        self.assertNotIn("this[", site_js)
+        self.assertNotIn("arguments", site_js)
+        self.assertNotIn("__proto__", site_js)
+        self.assertNotIn("prototype =", site_js)
+        self.assertNotIn("Object.setPrototypeOf", site_js)
+        self.assertNotIn("Object.assign", site_js)
+        self.assertNotIn("Object.defineProperty", site_js)
+        self.assertNotIn("Reflect.", site_js)
+        self.assertNotIn("Proxy(", site_js)
+        self.assertIn(
+            "Array.prototype.indexOf.call(el.parentElement.children, el)",
+            site_js,
+        )
+        self.assertEqual(site_js.count("prototype"), 1)
+
+    def test_site_has_no_user_string_parsers(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertNotIn(".replace(", site_js)
+        self.assertNotIn(".split(", site_js)
+        self.assertNotIn(".slice(", site_js)
+        self.assertNotIn(".substring(", site_js)
+        self.assertNotIn(".substr(", site_js)
+        self.assertNotIn(".match(", site_js)
+        self.assertNotIn(".search(", site_js)
+        self.assertNotIn("JSON.parse", site_js)
+        self.assertNotIn("JSON.stringify", site_js)
+        self.assertEqual(site_js.count("matchMedia"), 1)
+        self.assertEqual(reveal.count(".matches"), 1)
+        self.assertNotIn("matchMedia", hours)
+        self.assertNotIn("matchMedia", nav)
+        self.assertIn(
+            'window.matchMedia("(prefers-reduced-motion: reduce)").matches',
+            reveal,
+        )
+
+    def test_hours_returns_are_clock_copy_and_status_only(self):
+        site_js = (ROOT / "js" / "site.js").read_text(encoding="utf-8")
+        hours, reveal, nav = re.findall(
+            r"\(function \(\) \{.*?\}\)\(\);", site_js, re.S
+        )
+        self.assertEqual(hours.count("return "), 8)
+        self.assertEqual(reveal.count("return;"), 2)
+        self.assertEqual(nav.count("return;"), 1)
+        self.assertIn("return h + ampm;", hours)
+        self.assertIn('return "today " + fmtTime(today[0]);', hours)
+        self.assertIn('return label + " " + fmtTime(HOURS[d][0]);', hours)
+        self.assertIn('return "soon";', hours)
+        self.assertIn(
+            'return { open: true, text: "Open now · closes " + fmtTime(today[1]) };',
+            hours,
+        )
+        self.assertIn(
+            'return { open: true, text: "Open now · until " + fmtTime(today[1]) };',
+            hours,
+        )
+        self.assertIn(
+            'return { open: false, text: "Closed — opens " + nextOpening(now) };',
+            hours,
+        )
+        self.assertIn("day: wdMap[map.weekday],", hours)
+        self.assertNotIn('return { open: true, text: "Closed', hours)
+        self.assertNotIn("return { open: true, text: \"Order", hours)
+        self.assertNotIn("return fetch", hours)
+        self.assertNotIn("return location", hours)
+        self.assertEqual(re.findall(r"return;", reveal), ["return;", "return;"])
+        self.assertEqual(re.findall(r"return;", nav), ["return;"])
+        self.assertNotIn("return false;", hours)
+
+    def test_css_content_is_empty_decorative_only(self):
+        self.assertEqual(
+            re.findall(r"(?<![-\w])content:\s*([^;]+);", CSS),
+            ['""'] * 7,
+        )
+        lower = CSS.lower()
+        self.assertNotIn("attr(", lower)
+        self.assertNotIn("@font-face", lower)
+        self.assertNotIn("content: url", lower)
+        self.assertNotIn("content:attr", lower)
+        self.assertNotIn("content: counter", lower)
+        self.assertNotIn("content: var", lower)
+        self.assertNotIn("url(", lower)
+
 
 if __name__ == "__main__":
     unittest.main()
